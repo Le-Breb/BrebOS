@@ -30,7 +30,7 @@ Memory::cached_page* Inode::find_cached_page(uint file_page_id) const
 
 Status Inode::add_cached_pages(uint first_file_page, uint n_pages, bool load)
 {
-    if (!n_pages || n_pages > MAX_PAGES_PER_DISK_READ || (load && PAGE_ADDR(first_file_page) >= size)) [[unlikely]]
+    if (!n_pages || n_pages > MAX_PAGES_PER_CACHE_BATCH || (load && PAGE_ADDR(first_file_page) >= size)) [[unlikely]]
         irrecoverable_error("%s: invalid request of %u pages from page %u (size %u, load %d)", __func__, n_pages,
                             first_file_page, size, load);
 
@@ -104,7 +104,7 @@ Status Inode::read_cached(void* buf, uint offset, uint length)
             // Load the following uncached pages of the range along with this one, with a single disk read
             const uint last_page = (offset + length - 1) / PAGE_SIZE;
             uint n_pages = 1;
-            while (n_pages < MAX_PAGES_PER_DISK_READ && file_page + n_pages <= last_page &&
+            while (n_pages < MAX_PAGES_PER_CACHE_BATCH && file_page + n_pages <= last_page &&
                    !find_cached_page(file_page + n_pages))
                 n_pages++;
 

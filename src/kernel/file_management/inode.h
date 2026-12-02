@@ -70,14 +70,14 @@ public:
     time_t ctime; // Last status change time
 
 private:
-    // Maximum number of pages loaded by a single disk read, which bounds the size of device transfers
-    static constexpr uint MAX_PAGES_PER_DISK_READ = 16;
+    // Maximum number of pages cached at once, which bounds the contiguous kernel address range a batch needs
+    static constexpr uint MAX_PAGES_PER_CACHE_BATCH = 64;
 
     /**
      * Adds pages to the cache. Their frames are mapped contiguously in the kernel address space, so that they are
      * loaded with a single disk read
      * @param first_file_page index in the file of the first page, none of the pages must be cached already
-     * @param n_pages number of pages, at most MAX_PAGES_PER_DISK_READ
+     * @param n_pages number of pages, at most MAX_PAGES_PER_CACHE_BATCH
      * @param load whether the pages are loaded from disk (the first page must start before the end of file), or zeroed.
      * Loaded pages are zeroed past the end of file
      * @return failure if no kernel virtual memory is left or the disk read failed. Nothing is added in that case
