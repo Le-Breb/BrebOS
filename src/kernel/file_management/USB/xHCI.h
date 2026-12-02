@@ -153,10 +153,9 @@ public:
     // length / PAGE_SIZE + 1 pages, each needing at most one TRB
     static constexpr uint32_t MAX_BULK_TRANSFER_LENGTH = (XHCI_TRANSFER_RING_TRB_COUNT - 2) * PAGE_SIZE;
 
-    // Runs a bulk transfer on a previously-configured (non-control) endpoint. `data` must be
-    // physically-contiguous, identity-mapped memory. Transparently splits `length` into
-    // multiple chained Normal TRBs if needed. actual_length, if given, receives the number of
-    // bytes actually transferred (may be less than length on a short packet).
+    // Runs a bulk transfer on a previously-configured (non-control) endpoint. Transparently splits
+    // `length` into multiple chained Normal TRBs if needed. actual_length, if given, receives the
+    // number of bytes actually transferred (may be less than length on a short packet).
     Status bulk_transfer(const SharedPointer<xhci_device>& device, uint8_t endpoint_address,
                          void* data, uint32_t length, uint32_t* actual_length = nullptr);
 };
