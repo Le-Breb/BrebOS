@@ -9,6 +9,7 @@
 #include "USB_common.h"
 #include "../../core/interrupt_handler.h"
 #include "../../core/PCI.h"
+#include "../../core/memory/MemoryDefines.h"
 #include "../../utils/shared_pointer.h"
 #include "../../utils/Status.h"
 
@@ -147,6 +148,10 @@ public:
     // a Transfer Ring for each one that doesn't already have one. Caller supplies the endpoint
     // descriptor fields as read from a Configuration Descriptor.
     bool configure_endpoints(const SharedPointer<xhci_device>& device, const vector<usb_endpoint_desc>& endpoints);
+
+    // Longest bulk transfer that fits in a transfer ring whatever the buffer layout: the buffer spans at most
+    // length / PAGE_SIZE + 1 pages, each needing at most one TRB
+    static constexpr uint32_t MAX_BULK_TRANSFER_LENGTH = (XHCI_TRANSFER_RING_TRB_COUNT - 2) * PAGE_SIZE;
 
     // Runs a bulk transfer on a previously-configured (non-control) endpoint. `data` must be
     // physically-contiguous, identity-mapped memory. Transparently splits `length` into
