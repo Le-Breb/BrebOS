@@ -244,8 +244,8 @@ namespace Memory
     }
 
     MemTree::MemTree() : RBTree(compare_func,
-                                []() {return SlabAllocator<Node>::get_instance()->alloc();},
-                                [](Node* node) {SlabAllocator<Node>::get_instance()->free(node);})
+                                []() {return static_cast<Node*>(NodeAllocator::get_instance()->alloc());},
+                                [](Node* node) {NodeAllocator::get_instance()->free(node);})
     {
     }
 

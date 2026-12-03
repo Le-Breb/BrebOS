@@ -8,13 +8,6 @@ namespace Memory
     // Use of dedicated namespace to prevent flooding namespace Memory
     namespace SlabAllocation
     {
-        // Structure of size N
-        template <uint32_t N>
-        struct TmpData
-        {
-            char inner[N];
-        };
-
         // Pow2<N> == 2^N
         template <uint32_t N>
         struct Pow2
@@ -32,14 +25,14 @@ namespace Memory
         template <uint32_t S>
         void* alloc_slab()
         {
-            return SlabAllocator<TmpData<S>>::get_instance()->alloc();
+            return SlabAllocator<S>::get_instance()->alloc();
         }
 
         // Frees a slab of size S
         template <uint32_t S>
         void free_slab(void* data)
         {
-            SlabAllocator<TmpData<S>>::get_instance()->free(static_cast<TmpData<S>*>(data));
+            SlabAllocator<S>::get_instance()->free(static_cast<S*>(data));
         }
 
         // Sequence of numbers

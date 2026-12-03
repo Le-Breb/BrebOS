@@ -13,6 +13,7 @@ namespace Memory
 {
     class MemTree : protected RBTree<allocation>
     {
+        using NodeAllocator = SlabAllocatorT<Node>;
         // Manual lock, present to prevent undesired reentrancy. Should only be temporary before a better sync
         // mechanism is implemented
         int busy = false;

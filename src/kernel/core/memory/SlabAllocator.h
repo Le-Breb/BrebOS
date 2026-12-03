@@ -1,6 +1,6 @@
 #pragma once
 
-#include <limits>
+#include <stddef.h>
 
 #include "MemoryDefines.h"
 #include "../../utils/std_patch.h"
@@ -27,22 +27,26 @@ namespace Memory
          * value_type_n
          * We then must ensure that at least one value_type fits in a page after the page_header
         */
-        static_assert(sizeof(typename Derived::page_header) + sizeof(struct Derived::alloc) <= PAGE_SIZE);
+        static_assert(Derived::first_slot_offset + sizeof(typename Derived::slot) <= PAGE_SIZE);
     };
 
-    template<typename T>
+    template<size_t Size, size_t Align = alignof(max_align_t)>
     class SlabAllocator
     {
-        friend class SlabAllocatorSizeChecker<SlabAllocator<T>>;
-        struct alloc
+        static_assert(Align && !(Align & (Align - 1)), "SlabAllocator: Align must be a power of 2");
+        friend class SlabAllocatorSizeChecker<SlabAllocator<Size, Align>>;
+        union slot
         {
-            T data; // Data MUST be at the beginning of the struct so that 'free' computations are correct
-            alloc* next;
+            alignas(Align) char data[Size];
+            slot* next;
         };
+        static constexpr size_t round_up_to_align(size_t value)
+            {return (value + alignof(slot) - 1) & ~(alignof(slot) - 1);}
         struct page_header
         {
-            page_header* next_page_hdr = nullptr;
-            alloc* freep = nullptr;
+            page_header* prev = nullptr;
+            page_header* next = nullptr;
+            slot* freep = nullptr;
             uint num_free_allocs;
         };
         struct global_header
@@ -52,17 +56,23 @@ namespace Memory
             page_header* full_pages = nullptr;
             uint num_empty_pages = 0;
         };
-        static constexpr uint max_allocs_per_page = (PAGE_SIZE - sizeof(page_header)) / sizeof(alloc);
+        static constexpr size_t first_slot_offset = round_up_to_align(sizeof(page_header));
+        static constexpr uint max_allocs_per_page = (PAGE_SIZE - first_slot_offset) / sizeof(slot);
+        static constexpr uint N_FREE_PAGE_THRESHOLD = 2;
         global_header* ghdr = nullptr;
         page_header* get_new_page();
-        const uint N_FREE_PAGE_THRESHOLD = 2;
         SlabAllocator();
         ~SlabAllocator();
+        static void push(page_header*& head, page_header* p);
+        static void unlink(page_header*& head, page_header* p);
     public:
         static SlabAllocator* get_instance();
-        T* alloc();
-        void free(T* t);
+        void* alloc();
+        void free(void* t);
     };
+
+    template <typename T>
+    using SlabAllocatorT = SlabAllocator<sizeof(T), alignof(T)>;
 
     // Wrapper to make SlabAllocator STL compatible. Currently unusable as allocate param 'n' is not accounted for.
     // If 'n' never changes, then writing an optimized fixed-size array allocator seems a great idea, otherwise I
