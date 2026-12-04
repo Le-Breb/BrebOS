@@ -14,6 +14,7 @@ namespace Memory
         allocate_page(pe, DEFAULT_K_POLICY);
 
         page_header* page_header = new (reinterpret_cast<void*>(addr)) struct page_header();
+        page_header->info = {Size};
         // Do not call constructor to allow usage of data types without default constructors
         slot* slots = reinterpret_cast<slot*>(addr + first_slot_offset);
 

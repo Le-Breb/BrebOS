@@ -1,12 +1,27 @@
 #pragma once
 
 #include <stddef.h>
+#include <stdint.h>
+#include <type_traits>
 
 #include "MemoryDefines.h"
-#include "../../utils/std_patch.h"
+
+extern "C" void* memcpy(void* dest, const void* src, unsigned long num);
 
 namespace Memory
 {
+    // Info about the page, no matter the actual allocator. First member of every page header
+    struct slab_page_info
+    {
+        size_t object_size;
+    };
+
+    // Gets the info of the slab page containing p
+    inline const slab_page_info* get_slab_page_info(const void* p)
+    {
+        return reinterpret_cast<const slab_page_info*>(PAGE_ALIGN(reinterpret_cast<uintptr_t>(p)));
+    }
+
     template<typename Derived>
     struct SlabAllocatorSizeChecker
     {
@@ -44,11 +59,14 @@ namespace Memory
             {return (value + alignof(slot) - 1) & ~(alignof(slot) - 1);}
         struct page_header
         {
+            slab_page_info info; // Must stay first, see get_slab_page_info
             page_header* prev = nullptr;
             page_header* next = nullptr;
             slot* freep = nullptr;
             uint num_free_allocs;
         };
+        // Makes page_header pointer-interconvertible with its first member, so get_slab_page_info is well defined
+        static_assert(std::is_standard_layout_v<page_header>);
         struct global_header
         {
             page_header* empty_pages = nullptr;
