@@ -10,8 +10,6 @@ namespace SyscallNumber
     constexpr int GET_PID                = 5;
     constexpr int SHUTDOWN               = 6;
     constexpr int SLEEP                  = 7;
-    constexpr int MALLOC                 = 8;
-    constexpr int FREE                   = 9;
     constexpr int MKDIR                  = 10;
     constexpr int TOUCH                  = 11;
 
@@ -19,8 +17,6 @@ namespace SyscallNumber
     constexpr int WAIT_PID               = 14;
     constexpr int WGET                   = 15;
     constexpr int STAT                   = 16;
-    constexpr int CALLOC                 = 17;
-    constexpr int REALLOC                = 18;
     constexpr int TCBSET                 = 19;
     constexpr int EXECVE                 = 20;
     constexpr int FEH                    = 21;

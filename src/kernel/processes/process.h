@@ -208,23 +208,6 @@ public:
 	void remove_page_mapping(uint page_id) const;
 
 	/**
-	 * Contiguous heap memory allocator
-	 * @param n required memory quantity
-	 * @return pointer to the beginning of allocated heap memory, NULL if an error occurred
-	 */
-	[[nodiscard]] void* malloc(uint n);
-
-	[[nodiscard]] void* calloc(size_t nmemb, size_t size);
-
-	[[nodiscard]] void* realloc(void* ptr, size_t size);
-
-	/**
-	 * Contiguous heap memory free
-	 * @param ptr pointer to the beginning of allocated heap memory
-	 */
-	void free(void* ptr);
-
-	/**
 	 * Sets a flag
 	 * @param flag flag to set
 	 */

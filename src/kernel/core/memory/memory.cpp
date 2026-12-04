@@ -400,11 +400,8 @@ namespace Memory
         // For now the only flag that can be affected by mprotect is write
         const bool write = prot & PROT_WRITE;
 
-        // Keep memtree policies in sync with the actual permission. File mappings rely on it upon page faults.
-        // Fails if the range partially covers a block allocated through malloc/calloc/realloc syscalls, which cannot
-        // be split
-        if (!process->memtree.set_write_permission(PAGE_ADDR(first_page), PAGE_ADDR(first_page + num_pages), write))
-            return -EINVAL;
+        // Keep memtree policies in sync with the actual permission. File mappings rely on it upon page faults
+        process->memtree.set_write_permission(PAGE_ADDR(first_page), PAGE_ADDR(first_page + num_pages), write);
 
         // Apply new permission to PTEs
         for (uint id = 0; id < num_pages; id++)
@@ -533,8 +530,6 @@ namespace Memory
         {
             case MemTree::FreeState::OK:
                 break;
-            case MemTree::FreeState::WRONG_KIND:
-                irrecoverable_error("freea failed, 0x%x was not returned by malloca/calloca", (uint)ptr);
             case MemTree::FreeState::NOT_FOUND:
                 irrecoverable_error("freea failed, 0x%x is nowhere to be found", (uint)ptr);
             default:
@@ -620,7 +615,7 @@ namespace Memory
         const page_info page_info{flags, policy};
         for (uint i = 0; i < num_pages; i++)
             process->update_pte(pte + i, PAGE_FILE_BACKED, true);
-        process->memtree.register_external_allocation({PAGE_ADDR(pte), PAGE_ADDR(pte + num_pages), page_info, true, {sys_fd, offset_pages}, true});
+        process->memtree.register_external_allocation({PAGE_ADDR(pte), PAGE_ADDR(pte + num_pages), page_info, {sys_fd, offset_pages}});
 
         return (void*)(pte << 12);
     }
@@ -928,72 +923,6 @@ void operator delete [](void* p, [[maybe_unused]] unsigned int n)
 {
     free(p);
 }
-
-void* malloc(uint n, const page_info& page_info, Process* process)
-{
-    if (!n) [[unlikely]]
-        return nullptr;
-
-    MemTree& mem_tree = process->memtree;
-    return mem_tree.allocate(n, page_info, process);
-}
-
-void* calloc(size_t nmemb, size_t size, const page_info& page_info, Process* process, const hint_info& hint_info)
-{
-    if (!(page_info.policy & PAGE_WRITE)) [[unlikely]]
-        irrecoverable_error("calloc called without PAGE_WRITE");
-
-    MemTree& mem_tree = process->memtree;
-
-    // Check edge cases according to man page
-    if (!nmemb || !size) [[unlikely]]
-        return mem_tree.allocate(1, page_info, process, hint_info);
-
-    // Check for overflow
-    size_t total_size;
-    if (__builtin_mul_overflow(nmemb, size, &total_size)) [[unlikely]]
-        return nullptr;
-
-    // Get memory
-    void* mem = mem_tree.allocate(total_size, page_info, process, hint_info);
-    if (!mem) [[unlikely]]
-        return nullptr;
-
-    // Zero out memory if it's not lazily allocated
-    if (!(page_info.policy & PAGE_LAZY_ZERO))
-        zero_out_mem(total_size, mem, process);
-
-    return mem;
-}
-
-MemTree::FreeState free(void* ptr, Process* process)
-{
-    MemTree& mem_tree = process->memtree;
-    const auto free_state = mem_tree.free(reinterpret_cast<uintptr_t>(ptr), process);
-
-    // Treat free errors in kernel as irrecoverable
-    if (process == kernel_process && free_state != MemTree::FreeState::OK) [[unlikely]]
-    {
-        switch (free_state) {
-            case MemTree::FreeState::DOUBLE_FREE:
-                irrecoverable_error("free failed, double free detected");
-            case MemTree::FreeState::NOT_FOUND:
-                irrecoverable_error("free failed, allocation is nowhere to be found");
-            case MemTree::FreeState::WRONG_KIND:
-                irrecoverable_error("free failed, 0x%x is a mapping, use freea", (uint)ptr);
-            default:
-                irrecoverable_error("free failed with unknown state %d", (int)free_state);
-        }
-    }
-    return free_state;
-}
-
-MemTree::ReallocState realloc(void* ptr, size_t size, Process* process, void*& new_address)
-{
-    MemTree& memtree = process->memtree;
-    return memtree.realloc(reinterpret_cast<uintptr_t>(ptr), size, process, reinterpret_cast<uintptr_t&>(new_address));
-}
-
 
 extern "C" void* malloc(uint n)
 {

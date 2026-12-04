@@ -101,8 +101,8 @@ namespace Memory
 	 * @param addr range start, must be page aligned
 	 * @param len range size, rounded up to a multiple of PAGE_SIZE. Must not be 0
 	 * @param process process in which to unmap
-	 * @return 0 on success, -EINVAL if arguments are invalid, if the range is not entirely in user space, if it partially
-	 * covers a used anonymous allocation, or if it covers memory that is not user accessible (e.g. syscall stack)
+	 * @return 0 on success, -EINVAL if arguments are invalid, if the range is not entirely in user space, or if it covers
+	 * memory that is not user accessible (e.g. syscall stack)
 	 */
 	int munmap(void* addr, size_t len, Process* process);
 
@@ -133,19 +133,6 @@ extern "C" void* malloc(uint n);
 
 extern "C" void* realloc(void* ptr, size_t size);
 
-/** Tries to allocate a contiguous block of memory on pages marked with PAGE_USER
- *
- * @param n Size of the block in bytes
- * @param page_info page_info
- * @param process process to get the relevant address space from to correctly interpret the address, nullptr
- * if kernel
- * @return Address of the beginning of allocated block if allocation was successful, NULL otherwise
- */
-void* malloc(uint n, const Memory::page_info& page_info, Process* process);
-
-void* calloc(size_t nmemb, size_t size, const Memory::page_info& page_info, Process* process, const Memory::hint_info& hint_info =
-	             Memory::DEFAULT_HINT_INFO);
-
 extern "C" void* calloc(size_t nmemb, size_t size);
 
 /** Frees some memory
@@ -153,15 +140,5 @@ extern "C" void* calloc(size_t nmemb, size_t size);
  * @param ptr Pointer to the memory block to free
  */
 extern "C" void free(void* ptr);
-
-/** Frees some process memory
- *
- * @param ptr Pointer to the memory block to free
- * @param process process to get the relevant address space from to correctly interpret the address, nullptr
- * if kernel
- */
-Memory::MemTree::FreeState free(void* ptr, Process* process);
-
-Memory::MemTree::ReallocState realloc(void* ptr, size_t size, Process* process, void*& new_address);
 
 #endif //INCLUDE_MEMORY_H

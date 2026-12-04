@@ -29,22 +29,6 @@ class Syscall
 	 */
 	static SyscallResult terminate_process(Process* p, int ret_val);
 
-	/**
-	 * Tries to allocate dynamic memory for a given process
-	 * @param p calling process
-	 */
-	static SyscallResult malloc(Process* p);
-
-	static SyscallResult calloc(Process* p);
-
-	/**
-	 * Frees dynamic memory of a given process
-	 * @param p calling process
-	 */
-	static SyscallResult free(Process* p);
-
-	static SyscallResult realloc(Process* p);
-
 	static SyscallResult get_key();
 
 	static SyscallResult mkdir(cpu_state_t* cpu_state);

@@ -32,34 +32,6 @@ Syscall::SyscallResult Syscall::terminate_process(Process* p, int ret_val)
     return SyscallResult::ScheduleExit;
 }
 
-Syscall::SyscallResult Syscall::malloc(Process* p)
-{
-    p->cpu_state.eax = (uint)p->malloc(p->cpu_state.ebx);
-
-    return SyscallResult::ReturnToUser;
-}
-
-Syscall::SyscallResult Syscall::calloc(Process* p)
-{
-    p->cpu_state.eax = (uint)p->calloc(p->cpu_state.ebx, p->cpu_state.ecx);
-
-    return SyscallResult::ReturnToUser;
-}
-
-Syscall::SyscallResult Syscall::free(Process* p)
-{
-    p->free((void*)p->cpu_state.ebx);
-
-    return SyscallResult::ReturnToUser;
-}
-
-Syscall::SyscallResult Syscall::realloc(Process* p)
-{
-    p->cpu_state.eax = (uint)p->realloc((void*)p->cpu_state.ebx, (size_t)p->cpu_state.ecx);
-
-    return SyscallResult::ReturnToUser;
-}
-
 Syscall::SyscallResult Syscall::get_key()
 {
     Scheduler::get_running_process()->set_flag(P_WAITING_KEY);
@@ -107,10 +79,6 @@ void Syscall::dispatcher(const cpu_state_t* cpu_state, const stack_state_t* stac
                 System::shutdown();
             case SyscallNumber::SLEEP:
                 return sleep(p);
-            case SyscallNumber::MALLOC:
-                return malloc(p);
-            case SyscallNumber::FREE:
-                return free(p);
             case SyscallNumber::MKDIR:
                 return mkdir(&p->cpu_state);
             case SyscallNumber::TOUCH:
@@ -125,10 +93,6 @@ void Syscall::dispatcher(const cpu_state_t* cpu_state, const stack_state_t* stac
                 return SyscallResult::ReturnToUser;
             case SyscallNumber::STAT:
                 return stat(p);
-            case SyscallNumber::CALLOC:
-                return calloc(p);
-            case SyscallNumber::REALLOC:
-                return realloc(p);
             case SyscallNumber::TCBSET:
                 return tcbset(p);
             case SyscallNumber::EXECVE:

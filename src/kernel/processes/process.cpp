@@ -190,58 +190,6 @@ void Process::remove_page_mapping(uint page_id) const
     update_pte(page_id, 0, false);
 }
 
-void* Process::malloc(uint n)
-{
-    return ::malloc(n, Memory::DEFAULT_U_PAGE_INFO, this);
-}
-
-void* Process::calloc(size_t nmemb, size_t size)
-{
-    Memory::page_info page_info = Memory::DEFAULT_U_PAGE_INFO;
-    page_info.policy &= ~PAGE_PRESENT;
-    page_info.policy |= PAGE_LAZY_ZERO;
-
-    return ::calloc(nmemb, size, page_info, this);
-}
-
-void* Process::realloc(void* ptr, size_t size)
-{
-    // ReSharper disable once CppDFAMemoryLeak
-    switch (void* new_address; ::realloc(ptr, size, this, new_address))
-    {
-        case Memory::MemTree::ReallocState::OK:
-            return new_address;
-        case Memory::MemTree::ReallocState::NOMEM:
-            return nullptr;
-        case Memory::MemTree::ReallocState::FAILED:
-            printf_warn("realloc unexpectedly failed for process '%s' (PID %d). Exiting", bin_path, pid);
-            kill(SIGSEGV);
-            irrecoverable_error("%s: that should never have been reached", __PRETTY_FUNCTION__);
-    }
-    irrecoverable_error("%s: that should never have been reached", __PRETTY_FUNCTION__);
-}
-
-void Process::free(void* ptr)
-{
-    switch (::free(ptr, this))
-    {
-        case Memory::MemTree::FreeState::OK:
-            return;
-        case Memory::MemTree::FreeState::DOUBLE_FREE:
-            printf_warn("double free detected");
-            kill(SIGSEGV);
-            irrecoverable_error("%s: that should never have been reached", __PRETTY_FUNCTION__);
-        case Memory::MemTree::FreeState::NOT_FOUND:
-            printf_warn("free called on a pointer that has not been returned by a call to malloc or calloc");
-            kill(SIGSEGV);
-            irrecoverable_error("%s: that should never have been reached", __PRETTY_FUNCTION__);
-        case Memory::MemTree::FreeState::WRONG_KIND:
-            printf_warn("free called on a memory mapping, use munmap instead");
-            kill(SIGSEGV);
-            irrecoverable_error("%s: that should never have been reached", __PRETTY_FUNCTION__);
-    }
-}
-
 void Process::set_flag(uint flag)
 {
     flags |= flag;
