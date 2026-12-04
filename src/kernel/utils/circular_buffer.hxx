@@ -7,7 +7,7 @@
 template <typename T>
 CircularBuffer<T>::CircularBuffer(size_t capacity, mem_allocator allocator) : capacity(capacity), allocator(allocator ? allocator : (mem_allocator)malloc)
 {
-    data = (T*)allocator(capacity * sizeof(T));
+    data = (T*)this->allocator(capacity * sizeof(T));
     limit = data + capacity;
     beg = data;
 }
