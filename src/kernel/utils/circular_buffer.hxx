@@ -13,6 +13,15 @@ CircularBuffer<T>::CircularBuffer(size_t capacity, mem_allocator allocator) : ca
 }
 
 template <typename T>
+CircularBuffer<T>::~CircularBuffer()
+{
+    // No need to call elements' destructors since we assert that T is trivially copyable
+
+    // Free data
+    free(data);
+}
+
+template <typename T>
 typename CircularBuffer<T>::section* CircularBuffer<T>::read(size_t n)
 {
     auto* res = (section*)malloc(2 * sizeof(section));

@@ -6,6 +6,8 @@
 template <typename T>
 class CircularBuffer
 {
+    // write copies elements with memcpy and the destructor skips element destructors
+    static_assert(std::is_trivially_copyable_v<T>, "CircularBuffer does not handle non-trivially copyable types yet");
     size_t capacity = 0;
     T* beg = nullptr;
     size_t size = 0;
@@ -22,6 +24,11 @@ public:
     T* data = nullptr;
 
     explicit CircularBuffer(size_t capacity, mem_allocator allocator = nullptr);
+    ~CircularBuffer();
+
+    // Owns data
+    CircularBuffer(const CircularBuffer&) = delete;
+    CircularBuffer& operator=(const CircularBuffer&) = delete;
 
    section* read(size_t n);
 
