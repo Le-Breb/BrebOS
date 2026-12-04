@@ -14,10 +14,9 @@ using namespace Memory;
 #include "../../processes/scheduler.h"
 #include "../../utils/comparison.h"
 #include "abi-bits/errno.h"
-#include "../PIT.h"
-#include "../interrupts.h"
 #include "PageCache.h"
 #include "RawMemory.h"
+#include "SlabAlloc.h"
 
 namespace Memory
 {
@@ -892,27 +891,27 @@ namespace Memory
 
 void* operator new(size_t size)
 {
-    return malloc(size, DEFAULT_K_PAGE_INFO, kernel_process);
+    return malloc(size);
 }
 
 void* operator new[](size_t size)
 {
-    return malloc(size, DEFAULT_K_PAGE_INFO, kernel_process);
+    return malloc(size);
 }
 
 void operator delete(void* p)
 {
-    free(p, kernel_process);
+    free(p);
 }
 
 void operator delete[](void* p)
 {
-    free(p, kernel_process);
+    free(p);
 }
 
 void operator delete(void* p, [[maybe_unused]] long unsigned int size)
 {
-    free(p, kernel_process);
+    free(p);
 }
 
 void operator delete[]([[maybe_unused]] void* p, [[maybe_unused]] long unsigned int size)
@@ -922,12 +921,12 @@ void operator delete[]([[maybe_unused]] void* p, [[maybe_unused]] long unsigned 
 
 void operator delete(void* p, [[maybe_unused]] unsigned int n)
 {
-    free(p, kernel_process);
+    free(p);
 }
 
 void operator delete [](void* p, [[maybe_unused]] unsigned int n)
 {
-    free(p, kernel_process);
+    free(p);
 }
 
 void* malloc(uint n, const page_info& page_info, Process* process)
@@ -937,15 +936,6 @@ void* malloc(uint n, const page_info& page_info, Process* process)
 
     MemTree& mem_tree = process->memtree;
     return mem_tree.allocate(n, page_info, process);
-}
-
-extern "C" void* malloc(uint n)
-{
-    void* addr = malloc(n, DEFAULT_K_PAGE_INFO, kernel_process);
-    if (!addr) [[unlikely]]
-        printf_warn("malloc returned null");
-
-    return addr;
 }
 
 void* calloc(size_t nmemb, size_t size, const page_info& page_info, Process* process, const hint_info& hint_info)
@@ -976,11 +966,6 @@ void* calloc(size_t nmemb, size_t size, const page_info& page_info, Process* pro
     return mem;
 }
 
-extern "C" void* calloc(size_t nmemb, size_t size)
-{
-    return calloc(nmemb, size, DEFAULT_K_PAGE_INFO, kernel_process);
-}
-
 MemTree::FreeState free(void* ptr, Process* process)
 {
     MemTree& mem_tree = process->memtree;
@@ -1003,12 +988,6 @@ MemTree::FreeState free(void* ptr, Process* process)
     return free_state;
 }
 
-extern "C" void free(void* ptr)
-{
-    if (free(ptr, kernel_process) != MemTree::FreeState::OK) [[unlikely]]
-        irrecoverable_error("free failed");
-}
-
 MemTree::ReallocState realloc(void* ptr, size_t size, Process* process, void*& new_address)
 {
     MemTree& memtree = process->memtree;
@@ -1016,17 +995,76 @@ MemTree::ReallocState realloc(void* ptr, size_t size, Process* process, void*& n
 }
 
 
-void* realloc(void* ptr, size_t size)
+extern "C" void* malloc(uint n)
 {
-    void* new_address;
-    // ReSharper disable once CppDFAMemoryLeak
-    if (realloc(ptr, size, kernel_process, new_address) != MemTree::ReallocState::OK) [[unlikely]]
-        irrecoverable_error("realloc failed");
+    if (!n) [[unlikely]]
+        return nullptr;
+
+    void* addr = slab_allocate(n);
+    if (!addr) [[unlikely]]
+        printf_warn("malloc returned null");
+
+    return addr;
+}
+
+extern "C" void* calloc(size_t nmemb, size_t size)
+{
+    // Check edge cases according to man page
+    if (!nmemb || !size) [[unlikely]]
+        return malloc(1);
+
+    // Check for overflow
+    size_t total_size;
+    if (__builtin_mul_overflow(nmemb, size, &total_size)) [[unlikely]]
+        return nullptr;
+
+    // Get memory
+    void* mem = malloc(total_size);
+    if (!mem) [[unlikely]]
+        return nullptr;
+
+    memset(mem, 0, total_size);
+
+    return mem;
+}
+
+extern "C" void* realloc(void* ptr, size_t size)
+{
+    const uintptr_t uaddr = reinterpret_cast<uintptr_t>(ptr);
+
+    if (ptr == nullptr) // Realloc on nullptr = malloc
+        return malloc(size);
+    if (size == 0) // Realloc with !size = free
+    {
+        free(ptr);
+        return nullptr;
+    }
+
+    // Find current size of the allocation
+    size_t current_size = 0;
+    if (IS_PAGE_ALIGNED(uaddr))
+    {
+        Optional<allocation> alloc = kernel_process->memtree.get_addr_alloc(uaddr);
+        const allocation alloc2 = alloc.expect("%s: allocation not found", __func__);
+        current_size = alloc2.end - alloc2.start;
+    }
+    else
+        current_size = get_slab_page_info(ptr)->object_size;
+
+    // Current size already big enough, return
+    if (current_size >= size)
+        return ptr;
+
+    // Allocate bigger region, copy data there and free current region
+    void* new_address = malloc(size);
+    if (new_address == nullptr)
+        return nullptr;
+    memcpy(new_address, ptr, current_size);
+    free(ptr);
     return new_address;
 }
 
-void* lazy_malloc(uint n)
+extern "C" void free(void* ptr)
 {
-    constexpr page_info page_info{DEFAULT_K_FLAGS, PAGE_LAZY_ZERO | PAGE_WRITE};
-    return malloc(n, page_info, kernel_process);
+    slab_deallocate(ptr);
 }

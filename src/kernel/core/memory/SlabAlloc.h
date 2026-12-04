@@ -18,7 +18,7 @@ namespace Memory
         template <>
         struct Pow2<1>
         {
-            static constexpr uint32_t value = 1;
+            static constexpr uint32_t value = 2;
         };
 
         // Allocates a slab of size S
@@ -32,7 +32,7 @@ namespace Memory
         template <uint32_t S>
         void free_slab(void* data)
         {
-            SlabAllocator<S>::get_instance()->free(static_cast<S*>(data));
+            SlabAllocator<S>::get_instance()->free(data);
         }
 
         // Sequence of numbers
@@ -86,33 +86,15 @@ namespace Memory
             static constexpr uint32_t count = sizeof...(Is);
         };
 
-        // Source - https://stackoverflow.com/a/10143264
-        // Posted by Yann Droneaud, modified by community. See post 'Timeline' for change history
-        // Retrieved 2026-06-30, License - CC BY-SA 3.0
-
-        /**
-         * return the smallest power of two value
-         * greater than x
-         *
-         * Input range:  [2..2147483648]
-         * Output range: [2..2147483648]
-         *
-         */
+        // Index of the smallest bucket holding size bytes, bucket i holding 2^(i+1) bytes
         __attribute__ ((const))
-        inline uint32_t p2(uint32_t x)
+        inline uint32_t bucket_index(uint32_t size)
         {
-            if (x == 1) // I added this as I need the function to work for x == 1
-                return 1;
-#if 0
-            assert(x > 1);
-            assert(x <= ((UINT32_MAX / 2) + 1));
-#endif
-
-            return 1 << (32 - __builtin_clz(x - 1));
+            return size <= 2 ? 0 : 31 - __builtin_clz(size - 1);
         }
 
-        // We'll use buckets for allocations of size [2^1, 2^8], otherwise fallback to malloc
-        using BucketSizes = MakeIndexSequence<8>::type;
+        // We'll use buckets for allocations of size [2^1, 2^11], otherwise fallback to malloca
+        using BucketSizes = MakeIndexSequence<11>::type;
         using AllocatorsTable = AllocationTable<BucketSizes>;
         using DeallocatorsTable = DeallocationTable<BucketSizes>;
     }
@@ -123,26 +105,30 @@ namespace Memory
 
     inline char* slab_allocate(uint size)
     {
-        const uint pow = SlabAllocation::p2(size);
-        const uint idx = (32 - __builtin_clz(pow - 1));
+        const uint idx = SlabAllocation::bucket_index(size);
         if (idx >= SlabAllocation::AllocatorsTable::count)
-            return static_cast<char*>(malloc(size)); // Malloc fallback for big allocations
+            return static_cast<char*>(malloca(size)); // Aligned malloc fallback for big allocations
         return static_cast<char*>(SlabAllocation::AllocatorsTable::value[idx]());
     }
 
-    inline void slab_deallocate(char* data, uint size)
+    inline void slab_deallocate(void* ptr)
     {
         // Ensure data is not null. This can happen for example in the destructor of a TmpString that has been moved
-        if (data == nullptr)
+        if (ptr == nullptr)
             return;
 
-        const uint pow = SlabAllocation::p2(size);
-        const uint idx = (32 - __builtin_clz(pow - 1));
-        if (idx >= SlabAllocation::AllocatorsTable::count)
+        const uintptr_t uptr = reinterpret_cast<uintptr_t>(ptr);
+        if (IS_PAGE_ALIGNED(uptr))
+            freea(ptr);
+        else
         {
-            free(data); // Free fallback for big allocations
-            return;
+            const size_t size = get_slab_page_info(ptr)->object_size;
+            const uint idx = SlabAllocation::bucket_index(size);
+            if (idx >= SlabAllocation::AllocatorsTable::count)
+                irrecoverable_error("%s: ptr (%p) is not page aligned, so it's considered to be a slab alloc,"
+                                    "though the indicated slab size (%zu) does not correspond to a known slab"
+                                    "allocator", __func__, ptr, size);
+            SlabAllocation::DeallocatorsTable::value[idx](ptr);
         }
-        SlabAllocation::DeallocatorsTable::value[idx](data);
     }
 }

@@ -214,7 +214,7 @@ Pipe::Pipe(int rfd, int wrd, int flags, End end) : FileInterface(end == End::Rea
 {
     if (end == Write)
     {
-        buf = SharedPointer<CircularBuffer<char>>(new CircularBuffer<char>(BUF_SIZE, (CircularBuffer<char>::mem_allocator)lazy_malloc));
+        buf = SharedPointer<CircularBuffer<char>>(new CircularBuffer<char>(BUF_SIZE, (CircularBuffer<char>::mem_allocator)([](uint size){return Memory::calloca(1, size, true);})));
     }
 }
 
