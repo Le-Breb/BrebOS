@@ -8,8 +8,31 @@
 
 extern "C" void* memcpy(void* dest, const void* src, unsigned long num);
 
+[[noreturn]]
+extern int irrecoverable_error(const char* format, ...);
+
 namespace Memory
 {
+    // Panics if a section is entered again before being left, e.g. by an interrupt allocating in the middle of an
+    // allocation
+    class ReentrancyGuard
+    {
+        bool& busy;
+
+    public:
+        ReentrancyGuard(bool& busy, const char* func) : busy(busy)
+        {
+            if (busy) [[unlikely]]
+                irrecoverable_error("%s: reentrancy detected", func);
+            busy = true;
+        }
+
+        ~ReentrancyGuard() { busy = false; }
+
+        ReentrancyGuard(const ReentrancyGuard&) = delete;
+        ReentrancyGuard& operator=(const ReentrancyGuard&) = delete;
+    };
+
     // Info about the page, no matter the actual allocator. First member of every page header
     struct slab_page_info
     {
@@ -78,6 +101,7 @@ namespace Memory
         static constexpr uint max_allocs_per_page = (PAGE_SIZE - first_slot_offset) / sizeof(slot);
         static constexpr uint N_FREE_PAGE_THRESHOLD = 2;
         global_header* ghdr = nullptr;
+        bool busy = false; // See ReentrancyGuard
         page_header* get_new_page();
         SlabAllocator();
         ~SlabAllocator();

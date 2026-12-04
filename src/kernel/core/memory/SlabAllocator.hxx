@@ -84,6 +84,7 @@ namespace Memory
     template <size_t Size, size_t Align>
     void* SlabAllocator<Size, Align>::alloc()
     {
+        ReentrancyGuard guard(busy, __PRETTY_FUNCTION__);
         page_header* page_header = ghdr->partial_pages ? ghdr->partial_pages :
             ghdr->empty_pages ? ghdr->empty_pages : get_new_page();
         if (page_header == ghdr->empty_pages)
@@ -109,6 +110,7 @@ namespace Memory
     template <size_t Size, size_t Align>
     void SlabAllocator<Size, Align>::free(void* t)
     {
+        ReentrancyGuard guard(busy, __PRETTY_FUNCTION__);
         uintptr_t page_base_addr = PAGE_ALIGN(reinterpret_cast<uintptr_t>(t));
         page_header* page_header = reinterpret_cast<struct page_header*>(page_base_addr);
 
