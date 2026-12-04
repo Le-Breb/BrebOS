@@ -35,6 +35,7 @@ public:
     vector();
     vector(const vector& other);
     vector(vector&& other);
+    ~vector();
     void push_back(const T& t);
     template <typename... Args>
     void emplace_back(Args&&... args);

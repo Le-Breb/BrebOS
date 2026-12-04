@@ -47,6 +47,12 @@ vector<T>::vector(vector&& other)
 }
 
 template <typename T>
+vector<T>::~vector()
+{
+    delete[] data;
+}
+
+template <typename T>
 void vector<T>::push_back(const T& t)
 {
     if (_size == capacity)
