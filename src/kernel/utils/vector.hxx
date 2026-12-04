@@ -49,6 +49,8 @@ vector<T>::vector(vector&& other)
 template <typename T>
 vector<T>::~vector()
 {
+    for (size_t i = 0; i < _size; ++i)
+        reinterpret_cast<T*>(data)[i].~T();
     delete[] data;
 }
 
