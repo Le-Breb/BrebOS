@@ -781,7 +781,7 @@ namespace Memory
         if (PAGE_ADDR(file_page) >= inode->size)
             return SIGBUS;
 
-        cached_page* cached_page = inode->get_cached_page(file_page, true).expect();
+        const cached_page* cached_page = inode->get_cached_page(file_page, true).expect();
 
         // Map the cache frame without write access unless this is a shared write: the first write must fault so that
         // the page gets marked dirty, and a private write must not reach the cache frame
@@ -790,7 +790,7 @@ namespace Memory
         if (write_access && shared)
         {
             flags |= PAGE_WRITE;
-            cached_page->dirty = true;
+            inode->cached_pages.set_mark(cached_page->file_page_id, Inode::CacheMark::DIRTY);
             if (!dirty_inodes.contains(file->inode))
                 dirty_inodes.add(file->inode);
         }

@@ -31,23 +31,22 @@ namespace Memory
 
             for (auto& inode : dirty_inodes)
             {
-                for (auto& page : inode->cached_pages)
+                uint cur_page_id = 0;
+                cached_page* cached_page;
+                while ((cached_page = inode->cached_pages.get_next_marked(cur_page_id, Inode::CacheMark::DIRTY, cur_page_id)))
                 {
-                    if (!page.dirty)
-                        continue;
-
                     // Write-protect first, so that any further write faults and marks the page dirty again.
                     // No TLB invalidation needed as we run in the kernel address space
-                    for (const auto& [_, pt, page_id] : page.rmap)
+                    for (const auto& [_, pt, page_id] : cached_page->rmap)
                         PTE(pt, page_id) &= ~PAGE_WRITE;
 
-                    const uint file_offset = PAGE_ADDR(page.file_page_id);
+                    const uint file_offset = PAGE_ADDR(cached_page->file_page_id);
                     if (file_offset < inode->size) // Otherwise page is entirely past EOF (file shrank): nothing to write
                     {
                         const size_t length = min(inode->size - file_offset, (uint)PAGE_SIZE);
-                        inode->superblock->get_fs()->write_buf_to_file(inode.get(), (void*)PAGE_ADDR(page.kernel_pte), length, file_offset).expect();
+                        inode->superblock->get_fs()->write_buf_to_file(inode.get(), (void*)PAGE_ADDR(cached_page->kernel_pte), length, file_offset).expect();
                     }
-                    page.dirty = false;
+                    inode->cached_pages.clear_mark(cur_page_id, Inode::CacheMark::DIRTY);
                 }
             }
             dirty_inodes.clear();

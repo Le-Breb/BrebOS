@@ -17,17 +17,6 @@ Inode::Inode(const Superblock* superblock, uint size, Type type, ino_t id, nlink
         irrecoverable_error("Inode unsupported file type: %d", type);
 }
 
-Memory::cached_page* Inode::find_cached_page(uint file_page_id) const
-{
-    for (auto& page : cached_pages)
-    {
-        if (page.file_page_id == file_page_id)
-            return &page;
-    }
-
-    return nullptr;
-}
-
 Status Inode::add_cached_pages(uint first_file_page, uint n_pages, bool load)
 {
     if (!n_pages || n_pages > MAX_PAGES_PER_CACHE_BATCH || (load && PAGE_ADDR(first_file_page) >= size)) [[unlikely]]
@@ -69,8 +58,11 @@ Status Inode::add_cached_pages(uint first_file_page, uint n_pages, bool load)
     for (uint i = 0; i < n_pages; i++)
     {
         const uint frame = PTE_FRAME(PTE(kernel_process->page_tables, first_pte + i));
-        cached_pages.addFirst({first_file_page + i, first_pte + i, frame, false, {}});
-        Memory::frame_cache_page[frame] = cached_pages.get(0);
+        Memory::cached_page* cached_page = (Memory::cached_page*)Memory::CachedPageAllocator::get_instance()->alloc();
+        new (cached_page) Memory::cached_page(first_file_page + i, first_pte + i, frame, {});
+        if (cached_pages.set(first_file_page + i, cached_page)) [[unlikely]]
+            irrecoverable_error("%s: page %u of inode %llu was already cached", __func__, first_file_page + i, id);
+        Memory::frame_cache_page[frame] = cached_page;
     }
 
     return Status::success();
@@ -78,11 +70,11 @@ Status Inode::add_cached_pages(uint first_file_page, uint n_pages, bool load)
 
 Result<Memory::cached_page*> Inode::get_cached_page(uint file_page_id, bool load)
 {
-    if (Memory::cached_page* page = find_cached_page(file_page_id))
+    if (Memory::cached_page* page = cached_pages.get(file_page_id))
         return make_ok(page);
 
     TRY(add_cached_pages(file_page_id, 1, load));
-    return make_ok(find_cached_page(file_page_id));
+    return make_ok(cached_pages.get(file_page_id));
 }
 
 Status Inode::read_cached(void* buf, uint offset, uint length)
@@ -90,6 +82,7 @@ Status Inode::read_cached(void* buf, uint offset, uint length)
     if (offset > size || length > size - offset)
         return MAKE_ERR("reading %u bytes at offset %u exceeds file size %u", length, offset, size);
 
+    const uint last_page = (offset + length - 1) / PAGE_SIZE;
     uint processed_bytes = 0;
     while (processed_bytes < length)
     {
@@ -98,18 +91,19 @@ Status Inode::read_cached(void* buf, uint offset, uint length)
         const uint offset_in_page = ADDR_PAGE_OFF(pos);
         const uint n = min(PAGE_SIZE - offset_in_page, length - processed_bytes); // Rest of the page, within the range
 
-        Memory::cached_page* page = find_cached_page(file_page);
+        Memory::cached_page* page = cached_pages.get(file_page);
         if (!page)
         {
             // Load the following uncached pages of the range along with this one, with a single disk read
-            const uint last_page = (offset + length - 1) / PAGE_SIZE;
+            uint next_present_page = 0;
             uint n_pages = 1;
-            while (n_pages < MAX_PAGES_PER_CACHE_BATCH && file_page + n_pages <= last_page &&
-                   !find_cached_page(file_page + n_pages))
-                n_pages++;
+            if (cached_pages.get_next_present(file_page, next_present_page))
+                n_pages = min(MAX_PAGES_PER_CACHE_BATCH, min(last_page + 1, next_present_page) - file_page);
+            else
+                n_pages = min(MAX_PAGES_PER_CACHE_BATCH, last_page + 1 - file_page);
 
             TRY(add_cached_pages(file_page, n_pages, true));
-            page = find_cached_page(file_page);
+            page = cached_pages.get(file_page);
         }
 
         memcpy((char*)buf + processed_bytes, (char*)PAGE_ADDR(page->kernel_pte) + offset_in_page, n);
@@ -123,47 +117,52 @@ void Inode::truncate_cached_pages(uint new_size)
 {
     // Page containing the new end of file: zero past it. It stays within the file, so its dirty state is kept
     if (const uint offset_in_page = ADDR_PAGE_OFF(new_size))
-        if (const Memory::cached_page* page = find_cached_page(new_size / PAGE_SIZE))
+        if (const Memory::cached_page* page = cached_pages.get(new_size / PAGE_SIZE))
             memset((char*)PAGE_ADDR(page->kernel_pte) + offset_in_page, 0, PAGE_SIZE - offset_in_page);
 
     // Pages entirely past the new end of file are freed
     const uint first_page_past_eof = (new_size + PAGE_SIZE - 1) / PAGE_SIZE;
-    cached_pages.remove_if([&](Memory::cached_page& page) {
-        if (page.file_page_id < first_page_past_eof)
-            return false;
-
+    uint current_page_id = first_page_past_eof;
+    while (Memory::cached_page* cached_page = cached_pages.get_next_present(current_page_id, current_page_id))
+    {
         // Unmap it from processes still mapping it: their PTEs go back to the not yet loaded file page marker, so
         // that the next access faults, and raises SIGBUS as it is past the end of file (POSIX behaviour). update_page
         // removes each PTE from the rmap, which is why the first entry is taken until there is none left
-        while (page.rmap.size() > 0)
+        while (cached_page->rmap.size() > 0)
         {
-            const Memory::rmap_entry entry = *page.rmap.get(0);
-            Memory::update_page(entry.page_id, entry.pdt, entry.pt, PAGE_FILE_BACKED, true);
+            const auto [pdt, pt, page_id] = *cached_page->rmap.get(0);
+            Memory::update_page(page_id, pdt, pt, PAGE_FILE_BACKED, true);
         }
 
         // Unregister the frame, then drop the cache reference on it. Dirty data past the end of file is discarded
-        Memory::frame_cache_page[page.frame_id] = nullptr;
-        Memory::kernel_process->update_pte(page.kernel_pte, 0, true);
-        return true;
-    });
+        cached_pages.remove(current_page_id);
+        Memory::frame_cache_page[cached_page->frame_id] = nullptr;
+        Memory::kernel_process->update_pte(cached_page->kernel_pte, 0, true);
+        cached_page->~cached_page();
+        Memory::CachedPageAllocator::get_instance()->free(cached_page);
+    }
 }
 
 Inode::~Inode()
 {
-    for (const auto& [file_page_id, kernel_pte, frame_id, dirty, rmap] : cached_pages)
+    uint cur_page_id = 0;
+    while (Memory::cached_page* cached_page = cached_pages.get_next_present(cur_page_id, cur_page_id))
     {
         // No process PTE should still map a cached page by the time this destructor is called: inodes are kept alive
         // by the mappings that reference them
-        if (rmap.size() > 0) [[unlikely]]
+        if (cached_page->rmap.size() > 0) [[unlikely]]
             irrecoverable_error("%s: inode %llu is being destroyed with cached page %u still mapped by %d PTEs",
-                                __func__, id, file_page_id, rmap.size());
+                                __func__, id, cached_page->file_page_id, cached_page->rmap.size());
 
         // Dirty inodes are kept alive by the sync list until written back, and they cannot be written from here
-        if (dirty) [[unlikely]]
-            irrecoverable_error("%s: inode %llu is being destroyed with dirty cached page %u", __func__, id, file_page_id);
+        if (cached_pages.is_marked(cur_page_id, DIRTY)) [[unlikely]]
+            irrecoverable_error("%s: inode %llu is being destroyed with dirty cached page %u", __func__, id, cur_page_id);
 
         // Unregister the frame, then drop the cache reference on it
-        Memory::frame_cache_page[frame_id] = nullptr;
-        Memory::kernel_process->update_pte(kernel_pte, 0, true);
+        cached_pages.remove(cur_page_id);
+        Memory::frame_cache_page[cached_page->frame_id] = nullptr;
+        Memory::kernel_process->update_pte(cached_page->kernel_pte, 0, true);
+        cached_page->~cached_page();
+        Memory::CachedPageAllocator::get_instance()->free(cached_page);
     }
 }

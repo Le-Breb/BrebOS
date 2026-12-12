@@ -1,5 +1,6 @@
 #pragma once
 #include "RawMemory.h"
+#include "SlabAllocator.h"
 #include "../../utils/list.h"
 
 class Inode;
@@ -19,11 +20,12 @@ namespace Memory
         uint file_page_id;
         uint kernel_pte;
         uint frame_id;
-        bool dirty;
 
         // Reverse map: tells every (page_table, PTE) that maps that frame
         list<rmap_entry> rmap;
     };
+
+    using CachedPageAllocator = SlabAllocatorT<cached_page>;
 
     // Inodes with dirty cached pages. Being referenced here keeps them alive until they are written back
     extern list<SharedPointer<Inode>> dirty_inodes;

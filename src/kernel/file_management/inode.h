@@ -7,6 +7,7 @@
 #include "../core/memory/PageCache.h"
 #include "../utils/list.h"
 #include "../utils/Result.h"
+#include "../utils/RadixTree.h"
 
 class Superblock;
 
@@ -22,6 +23,8 @@ public:
     Inode(const Superblock* superblock, uint size, Type type, ino_t id, nlink_t nlink, uid_t uid, gid_t gid,
           dev_t rdev, blkcnt_t blocks, time_t atime, time_t mtime, time_t ctime);
 
+    enum CacheMark : uint { DIRTY = 0 };
+
     /**
      * Releases cached pages. Dirty pages cannot be written back from here: by the time this destructor runs, the
      * derived part of the inode (which the FS needs to write) is already destroyed. This is fine as long as dirty
@@ -29,9 +32,7 @@ public:
      */
     virtual ~Inode();
 
-    list<Memory::cached_page> cached_pages;
-    
-    Memory::cached_page* find_cached_page(uint file_page_id) const;
+    RadixTree<Memory::cached_page> cached_pages;
 
     // Reads file content through the page cache, loading missing pages in it first.
     Status read_cached(void* buf, uint offset, uint length);

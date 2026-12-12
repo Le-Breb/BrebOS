@@ -104,7 +104,7 @@ int File::write(void* buf, uint count)
         }
 
         memcpy(page_addr + offset_in_page, (char*)buf + processed_bytes, n);
-        page->dirty = true;
+        inode->cached_pages.set_mark(page->file_page_id, Inode::CacheMark::DIRTY);
         processed_bytes += n;
     }
 
