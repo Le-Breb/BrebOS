@@ -821,7 +821,7 @@ Result<SharedPointer<Dentry>> FAT::mkdir(SharedPointer<Dentry>& parent_dentry, c
 
     // Create dot and dot dot entries
     new (&entries[0]) DirEntry(".", DIRECTORY, dir_content_cluster, 0);
-    new (&entries[1]) DirEntry ("..", DIRECTORY, parent_cluster, 0);
+    new (&entries[1]) DirEntry ("..", DIRECTORY, parent_cluster == extBS_32.root_cluster ? 0 : parent_cluster, 0);
 
     // Write them to disk
     TRY(write_data_sectors(1, dir_content_sector, buf, ctx));
