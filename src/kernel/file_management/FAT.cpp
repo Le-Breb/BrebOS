@@ -816,8 +816,8 @@ Result<SharedPointer<Dentry>> FAT::mkdir(SharedPointer<Dentry>& parent_dentry, c
     // Indicate that dir content cluster is the end of the cluster chain it belongs to
     TRY(update_fat_entry(ctx, ctx.active_cluster, CLUSTER_EOC));
 
-    // Note: I guess this is unnecessary since dir content cluster is supposed to be empty
-    TRY(dev->read_blocks(dir_content_sector, 1, buf));
+    // Clear any leftover data
+    memset(entries, 0, ATA_SECTOR_SIZE);
 
     // Create dot and dot dot entries
     new (&entries[0]) DirEntry(".", DIRECTORY, dir_content_cluster, 0);
