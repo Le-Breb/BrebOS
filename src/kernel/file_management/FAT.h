@@ -27,6 +27,7 @@
 #define CLUSTER_EOC 0x0FFFFFFF
 #define CLUSTER_MIN_EOC 0x0FFFFFF8
 #define BAD_SECTOR 0x0FFFFFF7
+#define FAT32_ENTRY_MASK 0x0FFFFFFF // The 4 high bits of a FAT32 entry are reserved
 #define LAST_LONG_ENTRY 0x40
 
 #define NAME_PADDING_BYTE 0x20

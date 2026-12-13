@@ -253,25 +253,22 @@ Result<uint*> FAT::get_free_clusters(size_t n) const
 
     auto free_cluster_list = new uint[n];
     size_t free_clusters_found = 0;
-    size_t num_fat_entries_per_sector = FAT_SECTOR_SIZE / sizeof(uint32_t);
-    for (uint sector = first_fat_sector; sector < bs.hidden_sector_count + total_sectors; ++sector)
-    {
-        // Get FAT sector
-        uint32_t fat_buf[num_fat_entries_per_sector];
-        TRY(dev->read_blocks(sector, 1, fat_buf));
-        // Read FAT entries
-        for (uint j = 0; j < num_fat_entries_per_sector; j++)
-            if (!fat_buf[j]) // Found a free entry
-            {
-                if (sector == first_fat_sector && j < 2)
-                    continue; // Reserved entries
-                uint cluster_number = (sector - first_fat_sector) * num_fat_entries_per_sector + j;
-                free_cluster_list[free_clusters_found++] = cluster_number;
+    constexpr uint num_fat_entries_per_sector = FAT_SECTOR_SIZE / sizeof(uint32_t);
+    uint32_t fat_buf[num_fat_entries_per_sector];
 
-                // Enough clusters found
-                if (free_clusters_found == n)
-                    return make_ok(free_cluster_list);
-            }
+    // Clusters 0 and 1 are reserved. FAT entries past the last cluster only pad the FAT's last sector
+    for (uint cluster = 2; cluster < total_clusters + 2; cluster++)
+    {
+        const uint entry_id = cluster % num_fat_entries_per_sector;
+        if (cluster == 2 || entry_id == 0)
+            TRY(dev->read_blocks(first_fat_sector + cluster / num_fat_entries_per_sector, 1, fat_buf));
+
+        if (fat_buf[entry_id] & FAT32_ENTRY_MASK)
+            continue;
+
+        free_cluster_list[free_clusters_found++] = cluster;
+        if (free_clusters_found == n)
+            return make_ok(free_cluster_list);
     }
 
     delete[] free_cluster_list;
