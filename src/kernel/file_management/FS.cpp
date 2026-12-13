@@ -46,6 +46,31 @@ bool FS::enumerate_block_device(BlockDevice* block_device)
 
 FS::~FS() = default;
 
+SharedPointer<Dentry> FS::get_child_dentry(SharedPointer<Dentry>&, const PathView::Component&)
+{
+	return nullptr; // Not found
+}
+
+Result<SharedPointer<Dentry>> FS::touch(SharedPointer<Dentry>&, const PathView::Component&)
+{
+	return MAKE_ERR("file creation not supported by this file system");
+}
+
+Result<SharedPointer<Dentry>> FS::mkdir(SharedPointer<Dentry>&, const PathView::Component&)
+{
+	return MAKE_ERR("directory creation not supported by this file system");
+}
+
+Status FS::getdents(Inode*, void*, size_t, size_t*, uint&)
+{
+	return MAKE_ERR("directory listing not supported by this file system");
+}
+
+Status FS::resize(Inode*, uint)
+{
+	return MAKE_ERR("resize not supported by this file system");
+}
+
 list<FS*>* FS::fs_list = nullptr;
 
 void FS::init()

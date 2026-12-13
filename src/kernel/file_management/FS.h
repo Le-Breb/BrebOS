@@ -41,21 +41,23 @@ public:
 
 	static list<FS*>* fs_list;
 
-	virtual SharedPointer<Dentry> get_child_dentry(SharedPointer<Dentry>& parent_dentry, const PathView::Component& entry_name) = 0;
+	// Directory operations and resize are not supported by default
 
-	virtual Result<SharedPointer<Dentry>> touch(SharedPointer<Dentry>& parent_dentry, const PathView::Component& entry_name) = 0;
+	virtual SharedPointer<Dentry> get_child_dentry(SharedPointer<Dentry>& parent_dentry, const PathView::Component& entry_name);
 
-	virtual Result<SharedPointer<Dentry>> mkdir(SharedPointer<Dentry>& parent_dentry, const PathView::Component& entry_name) = 0;
+	virtual Result<SharedPointer<Dentry>> touch(SharedPointer<Dentry>& parent_dentry, const PathView::Component& entry_name);
+
+	virtual Result<SharedPointer<Dentry>> mkdir(SharedPointer<Dentry>& parent_dentry, const PathView::Component& entry_name);
 
 	virtual Status getdents(Inode* inode, void* buffer, size_t max_size, size_t* bytes_read,
-	                        uint& fd_off) = 0;
+	                        uint& fd_off);
 
 	virtual Status load_file_to_buf(void* buf, Inode* inode, uint offset,
 	                                uint length, uint& loaded_bytes) = 0;
 
 	virtual Status write_buf_to_file(Inode* inode, const void* buf, uint length, uint offset) = 0;
 
-	virtual Status resize(Inode* inode, uint new_size) = 0;
+	virtual Status resize(Inode* inode, uint new_size);
 
 	[[nodiscard]]
 	virtual SharedPointer<Inode> get_root_node() = 0;
