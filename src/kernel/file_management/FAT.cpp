@@ -254,15 +254,29 @@ Result<uint*> FAT::get_free_clusters(size_t n) const
     auto free_cluster_list = new uint[n];
     size_t free_clusters_found = 0;
 
-    // Clusters 0 and 1 are reserved. FAT entries past the last cluster only pad the FAT's last sector
-    for (uint cluster = 2; cluster < total_clusters + 2; cluster++)
+    // Clusters 0 and 1 are reserved. FAT entries past the last cluster only pad the FAT's last sector.
+    // The search starts after the FSInfo hint and wraps around
+    fat_fsinfo_t* fsinfo = fsinfo_valid ? (fat_fsinfo_t*)TRY(get_dev_bytes(fsinfo_offset)) : nullptr;
+    uint start = 2;
+    if (fsinfo && fsinfo->next_free >= 2 && fsinfo->next_free <= total_clusters + 1)
+        start = fsinfo->next_free + 1;
+
+    for (uint i = 0; i < total_clusters; i++)
     {
-        if (TRY(read_FAT_entry(cluster)) & FAT32_ENTRY_MASK)
+        const uint cluster = 2 + (start - 2 + i) % total_clusters;
+        if (TRY(read_FAT_entry(cluster)))
             continue;
 
         free_cluster_list[free_clusters_found++] = cluster;
         if (free_clusters_found == n)
+        {
+            if (fsinfo)
+            {
+                fsinfo->next_free = cluster;
+                mark_dev_dirty(fsinfo_offset);
+            }
             return make_ok(free_cluster_list);
+        }
     }
 
     delete[] free_cluster_list;
@@ -296,7 +310,8 @@ FAT::FAT(BlockDevice* dev, fat_BS_t* bs) : FS(FAT_SECTOR_SIZE, dev),
                                                        total_clusters(data_sectors / bs->sectors_per_cluster),
                                                        buf(new char[FAT_SECTOR_SIZE]),
                                                        entries((DirEntry*)buf),
-                                                       dev_inode(dev->get_inode())
+                                                       dev_inode(dev->get_inode()),
+                                                       fsinfo_offset((bs->hidden_sector_count + extBS_32.fat_info) * FAT_SECTOR_SIZE)
 {
     if (bs->sectors_per_cluster != 1)
         irrecoverable_error("FAT driver only supports 1 sector per cluster, current value: %d.\n"
@@ -389,7 +404,13 @@ Result<FAT*> FAT::from_block_device(BlockDevice* dev, uint start_lba)
     const auto owned_fat_boot = new fat_BS_t;
     memcpy(owned_fat_boot, fat_boot, sizeof(fat_BS_t));
 
-    return make_ok(new FAT(dev, owned_fat_boot));
+    const auto fat = new FAT(dev, owned_fat_boot);
+    if (const Status status = fat->load_fsinfo(); !status.is_ok())
+    {
+        delete fat;
+        return status;
+    }
+    return make_ok(fat);
 }
 
 void FAT::shutdown()
@@ -564,26 +585,60 @@ uint FAT::FAT_entry_offset(uint cluster_id, uint table) const
     return (first_fat_sector + table * fat_size) * FAT_SECTOR_SIZE + cluster_id * sizeof(uint32_t);
 }
 
+Result<void*> FAT::get_dev_bytes(uint offset) const
+{
+    const Memory::cached_page* cached_page = TRY(dev_inode->get_cached_page(ADDR_PAGE(offset), true));
+    return make_ok((void*)(PAGE_ADDR(cached_page->kernel_pte) + ADDR_PAGE_OFF(offset)));
+}
+
+void FAT::mark_dev_dirty(uint offset) const
+{
+    dev_inode->cached_pages.set_mark(ADDR_PAGE(offset), Inode::CacheMark::DIRTY);
+    if (!Memory::dirty_inodes.contains(dev_inode))
+        Memory::dirty_inodes.add(dev_inode);
+}
+
 Result<uint32_t*> FAT::get_FAT_entry(uint cluster_id, uint table) const
 {
-    const uint offset = FAT_entry_offset(cluster_id, table);
-    const Memory::cached_page* cached_page = TRY(dev_inode->get_cached_page(ADDR_PAGE(offset), true));
-    return make_ok((uint32_t*)(PAGE_ADDR(cached_page->kernel_pte) + ADDR_PAGE_OFF(offset)));
+    return make_ok((uint32_t*)TRY(get_dev_bytes(FAT_entry_offset(cluster_id, table))));
+}
+
+Status FAT::load_fsinfo()
+{
+    // 0 and 0xFFFF mean there is no FSInfo sector. It lies in the reserved area
+    if (extBS_32.fat_info == 0 || extBS_32.fat_info >= bs.reserved_sector_count)
+        return Status::success();
+
+    const auto fsinfo = (const fat_fsinfo_t*)TRY(get_dev_bytes(fsinfo_offset));
+    if (fsinfo->lead_sig != FSINFO_LEAD_SIG || fsinfo->struct_sig != FSINFO_STRUCT_SIG ||
+        fsinfo->trail_sig != FSINFO_TRAIL_SIG)
+        return Status::success();
+
+    fsinfo_valid = true;
+    free_count_known = fsinfo->free_count != FSINFO_UNKNOWN && fsinfo->free_count <= total_clusters;
+    return Status::success();
 }
 
 Status FAT::update_fat_entry(ctx& ctx, uint cluster_id, uint32_t entry_new_value) const
 {
     entry_new_value &= FAT32_ENTRY_MASK;
+    const uint32_t old_value = TRY(read_FAT_entry(cluster_id));
 
     // Every copy of the FAT is updated
     for (uint table = 0; table < bs.table_count; table++)
     {
         uint32_t* entry = TRY(get_FAT_entry(cluster_id, table));
         *entry = (*entry & ~FAT32_ENTRY_MASK) | entry_new_value;
-        dev_inode->cached_pages.set_mark(ADDR_PAGE(FAT_entry_offset(cluster_id, table)), Inode::CacheMark::DIRTY);
+        mark_dev_dirty(FAT_entry_offset(cluster_id, table));
     }
-    if (!Memory::dirty_inodes.contains(dev_inode))
-        Memory::dirty_inodes.add(dev_inode);
+
+    // Cluster allocated or freed
+    if (free_count_known && (old_value == 0) != (entry_new_value == 0))
+    {
+        auto fsinfo = (fat_fsinfo_t*)TRY(get_dev_bytes(fsinfo_offset));
+        fsinfo->free_count += entry_new_value == 0 ? 1 : -1;
+        mark_dev_dirty(fsinfo_offset);
+    }
 
     if (ctx.active_cluster == cluster_id)
         ctx.table_value = entry_new_value;

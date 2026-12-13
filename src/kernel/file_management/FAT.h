@@ -100,6 +100,24 @@ typedef struct fat_extBS_32
 	unsigned char fat_type_label[8];
 }__attribute__((packed)) fat_extBS_32_t;
 
+#define FSINFO_LEAD_SIG   0x41615252
+#define FSINFO_STRUCT_SIG 0x61417272
+#define FSINFO_TRAIL_SIG  0xAA550000
+#define FSINFO_UNKNOWN    0xFFFFFFFF // Value of free_count or next_free when unknown
+
+// FAT32 FSInfo sector. free_count and next_free are hints, which other systems may leave stale
+typedef struct fat_fsinfo
+{
+	uint32_t lead_sig;
+	uint8_t reserved_0[480];
+	uint32_t struct_sig;
+	uint32_t free_count; // Number of free clusters
+	uint32_t next_free; // Cluster from which free clusters are looked for
+	uint8_t reserved_1[12];
+	uint32_t trail_sig;
+}__attribute__((packed)) fat_fsinfo_t;
+static_assert(sizeof(fat_fsinfo_t) == FAT_SECTOR_SIZE);
+
 class __attribute__((packed)) LongDirEntry
 {
 	static string utf16_to_utf8_cautionless_cast(const char* str, const uint length);
@@ -202,6 +220,20 @@ class FAT : public FS
 	SharedPointer<Inode> root_node = nullptr;
 	// The FAT is only accessed through this, never through dev, so that it is never read stale
 	const SharedPointer<Inode> dev_inode;
+
+	const uint fsinfo_offset; // Byte offset of the FSInfo sector on the device
+	bool fsinfo_valid = false; // Whether the FSInfo sector is maintained
+	bool free_count_known = false; // Whether FSInfo's free count is maintained
+
+	// Checks the FSInfo sector and which of its hints can be maintained
+	Status load_fsinfo();
+
+	// Bytes at a given offset of the device, in the cached page holding them. The caller marks the page dirty after
+	// modifying them
+	Result<void*> get_dev_bytes(uint offset) const;
+
+	// Marks the cached page holding a byte of the device dirty, so that sync writes it back
+	void mark_dev_dirty(uint offset) const;
 
 	explicit FAT(BlockDevice* dev, fat_BS_t* bs);
 
