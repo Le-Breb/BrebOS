@@ -5,25 +5,16 @@
 #include "FS.h"
 #include <sys/stat.h>
 
-#define MAX_DEVICES 4
-
+// One per FS, created and destroyed by it
 class Superblock
 {
-	static dev_t num_devices;
-	static Superblock* block_list[MAX_DEVICES];
+	friend FS;
 
-	Superblock(const char* mount_pathname, FS* fs);
+	explicit Superblock(FS* fs);
 
 	FS* fs;
 public:
 	[[nodiscard]] FS* get_fs() const;
-
-	const char* mount_pathname;
-
-	static bool add(const char* mount_pathname, FS* fs);
-
-	[[nodiscard]]
-	static dev_t get_num_devices();
 };
 
 

@@ -253,17 +253,11 @@ Result<uint*> FAT::get_free_clusters(size_t n) const
 
     auto free_cluster_list = new uint[n];
     size_t free_clusters_found = 0;
-    constexpr uint num_fat_entries_per_sector = FAT_SECTOR_SIZE / sizeof(uint32_t);
-    uint32_t fat_buf[num_fat_entries_per_sector];
 
     // Clusters 0 and 1 are reserved. FAT entries past the last cluster only pad the FAT's last sector
     for (uint cluster = 2; cluster < total_clusters + 2; cluster++)
     {
-        const uint entry_id = cluster % num_fat_entries_per_sector;
-        if (cluster == 2 || entry_id == 0)
-            TRY(dev->read_blocks(first_fat_sector + cluster / num_fat_entries_per_sector, 1, fat_buf));
-
-        if (fat_buf[entry_id] & FAT32_ENTRY_MASK)
+        if (TRY(read_FAT_entry(cluster)) & FAT32_ENTRY_MASK)
             continue;
 
         free_cluster_list[free_clusters_found++] = cluster;
@@ -302,7 +296,7 @@ FAT::FAT(BlockDevice* dev, fat_BS_t* bs) : FS(FAT_SECTOR_SIZE, dev),
                                                        total_clusters(data_sectors / bs->sectors_per_cluster),
                                                        buf(new char[FAT_SECTOR_SIZE]),
                                                        entries((DirEntry*)buf),
-                                                       _FAT(new unsigned char[FAT_SECTOR_SIZE])
+                                                       dev_inode(dev->get_inode())
 {
     if (bs->sectors_per_cluster != 1)
         irrecoverable_error("FAT driver only supports 1 sector per cluster, current value: %d.\n"
@@ -315,7 +309,6 @@ FAT::FAT(BlockDevice* dev, fat_BS_t* bs) : FS(FAT_SECTOR_SIZE, dev),
 
 FAT::~FAT()
 {
-    delete[] _FAT;
     delete[] buf;
 
     fs_list->remove(this);
@@ -340,19 +333,7 @@ Status FAT::change_active_cluster(uint new_active_cluster, ctx& ctx, void* buffe
         ctx.buffer_updated = false;
     }
 
-    // Read FAT sector
-    uint FAT_offset = ctx.active_cluster * sizeof(uint32_t);
-    uint new_FAT_sector = first_fat_sector + (FAT_offset / FAT_SECTOR_SIZE);
-    ctx.FAT_entry_offset = FAT_offset % FAT_SECTOR_SIZE;
-    if (new_FAT_sector != ctx.FAT_sector)
-    {
-        ctx.FAT_sector = new_FAT_sector;
-        TRY(dev->read_blocks(ctx.FAT_sector, 1, _FAT));
-    }
-
-    ctx.table_value = *(uint*)&_FAT[ctx.FAT_entry_offset];
-    /*if (fat32) */
-    ctx.table_value &= 0x0FFFFFFF;
+    ctx.table_value = TRY(read_FAT_entry(ctx.active_cluster));
     ctx.dir_entry_id = 0;
 
     return Status::success();
@@ -394,13 +375,14 @@ Result<FAT*> FAT::from_block_device(BlockDevice* dev, uint start_lba)
     if (block_size != FAT_SECTOR_SIZE)
         return MAKE_ERR("FAT driver only supports device with a block size of %u bytes for now, got %u", FAT_SECTOR_SIZE, block_size);
 
-    // Every FAT copy must be reachable through the device inode, whose offsets are 32 bits
+    // Every FAT copy must be reachable through the device inode
     const auto ext_boot = (const fat_extBS_32_t*)fat_boot->extended_section;
     const uint fat_size = fat_boot->table_size_16 == 0 ? ext_boot->table_size_32 : fat_boot->table_size_16;
     const uint64_t fats_end = ((uint64_t)fat_boot->hidden_sector_count + fat_boot->reserved_sector_count +
                                (uint64_t)fat_boot->table_count * fat_size) * FAT_SECTOR_SIZE;
-    if (fats_end > UINT32_MAX)
-        return MAKE_ERR("FAT ends at byte %llu of the device, past the first 4 GiB", fats_end);
+    if (const uint reachable = dev->get_inode()->size; fats_end > reachable)
+        return MAKE_ERR("FAT ends at byte %llu of the device, past the %u bytes reachable through its inode", fats_end,
+                        reachable);
 
     // Copy header in owned memory instead of relying on the current content of buf, which will be modified during
     // driver execution
@@ -577,9 +559,34 @@ Result<SharedPointer<Dentry>> FAT::dir_entry_to_dentry(const DirEntry& dir_entry
     return make_ok<SharedPointer<Dentry>>(new Dentry(SharedPointer<Inode>(inode), parent_dentry, name));
 }
 
-Status FAT::write_fat(const ctx& ctx) const
+uint FAT::FAT_entry_offset(uint cluster_id, uint table) const
 {
-    TRY(dev->write_blocks(ctx.FAT_sector, 1, _FAT)); // Write new FAT
+    return (first_fat_sector + table * fat_size) * FAT_SECTOR_SIZE + cluster_id * sizeof(uint32_t);
+}
+
+Result<uint32_t*> FAT::get_FAT_entry(uint cluster_id, uint table) const
+{
+    const uint offset = FAT_entry_offset(cluster_id, table);
+    const Memory::cached_page* cached_page = TRY(dev_inode->get_cached_page(ADDR_PAGE(offset), true));
+    return make_ok((uint32_t*)(PAGE_ADDR(cached_page->kernel_pte) + ADDR_PAGE_OFF(offset)));
+}
+
+Status FAT::update_fat_entry(ctx& ctx, uint cluster_id, uint32_t entry_new_value) const
+{
+    entry_new_value &= FAT32_ENTRY_MASK;
+
+    // Every copy of the FAT is updated
+    for (uint table = 0; table < bs.table_count; table++)
+    {
+        uint32_t* entry = TRY(get_FAT_entry(cluster_id, table));
+        *entry = (*entry & ~FAT32_ENTRY_MASK) | entry_new_value;
+        dev_inode->cached_pages.set_mark(ADDR_PAGE(FAT_entry_offset(cluster_id, table)), Inode::CacheMark::DIRTY);
+    }
+    if (!Memory::dirty_inodes.contains(dev_inode))
+        Memory::dirty_inodes.add(dev_inode);
+
+    if (ctx.active_cluster == cluster_id)
+        ctx.table_value = entry_new_value;
     return Status::success();
 }
 
@@ -629,6 +636,11 @@ Status FAT::read_from_active_sector(ctx& ctx, void* buffer, uint offset, uint le
     memcpy(buffer, this->buf + offset, length);
 
     return Status::success();
+}
+
+Result<uint32_t> FAT::read_FAT_entry(uint cluster_id) const
+{
+    return make_ok(*TRY(get_FAT_entry(cluster_id, 0)) & FAT32_ENTRY_MASK);
 }
 
 /**
@@ -802,8 +814,7 @@ Result<SharedPointer<Dentry>> FAT::mkdir(SharedPointer<Dentry>& parent_dentry, c
     uint dir_content_sector = ctx.active_sector;
 
     // Indicate that dir content cluster is the end of the cluster chain it belongs to
-    *(uint*)&_FAT[ctx.FAT_entry_offset] = CLUSTER_EOC;
-    TRY(write_fat(ctx));
+    TRY(update_fat_entry(ctx, ctx.active_cluster, CLUSTER_EOC));
 
     // Note: I guess this is unnecessary since dir content cluster is supposed to be empty
     TRY(dev->read_blocks(dir_content_sector, 1, buf));
@@ -931,26 +942,21 @@ Status FAT::resize(Inode* inode, uint new_size)
         TRY(write_data_sectors(1, ctx.active_sector, this->buf, ctx));
 
         // Shorten cluster chain
-        // 1 - Skip remaining entries
-        for (uint i = 0; i < new_num_data_sectors; i++)
+        // 1 - Set EOC
+        uint next_cluster = curr_sector;
+        if (new_num_data_sectors > 0)
         {
             TRY(change_active_cluster(curr_sector, ctx, this->buf));
-            curr_sector = ctx.table_value;
+            TRY(advance_in_cluster_chain(new_num_data_sectors - 1, ctx, this->buf));
+            next_cluster = ctx.table_value;
+            TRY(update_fat_entry(ctx, ctx.active_cluster, CLUSTER_EOC));
         }
-        // 2 - Indicate EOC
-        TRY(change_active_cluster(curr_sector, ctx, this->buf));
-        uint next_sect = ctx.table_value;
-        *(uint*)&_FAT[ctx.FAT_entry_offset] = ctx.table_value = new_size == 0 ? 0 : CLUSTER_EOC;
-        TRY(write_fat(ctx)); // Write new FAT // Update FAT on disk
-        curr_sector = next_sect;
-        // 3 - Clear the rest of the chain
-        for (uint i = 0; i < curr_num_data_sectors - new_num_data_sectors - 1; i++)
+        // 2 - Clear the rest of the chain
+        for (uint i = new_num_data_sectors; i < curr_num_data_sectors; i++)
         {
-            TRY(change_active_cluster(curr_sector, ctx, this->buf));
-            uint next_sector = *(uint*)&_FAT[ctx.FAT_entry_offset];
-            *(uint*)&_FAT[ctx.FAT_entry_offset] = ctx.table_value = 0;
-            TRY(write_fat(ctx)); // Write new FAT // Update FAT on disk
-            curr_sector = next_sector;
+            TRY(change_active_cluster(next_cluster, ctx, this->buf));
+            next_cluster = ctx.table_value;
+            TRY(update_fat_entry(ctx, ctx.active_cluster, 0));
         }
     }
     else if (new_num_data_sectors > curr_num_data_sectors)
@@ -995,14 +1001,12 @@ Status FAT::resize(Inode* inode, uint new_size)
         for (uint i = clusters_to_be_registered_start_idx; i < num_added_clusters; i++)
         {
             TRY(change_active_cluster(curr_sector, ctx, this->buf));
-            *(uint*)&_FAT[ctx.FAT_entry_offset] = ctx.table_value = free_cluster_list[i];
-            TRY(write_fat(ctx)); // Write new FAT // Update FAT on disk
+            TRY(update_fat_entry(ctx, ctx.active_cluster, free_cluster_list[i])); // Write new FAT // Update FAT on disk
             curr_sector = free_cluster_list[i];
         }
         // 3- Indicate EOC
         TRY(change_active_cluster(curr_sector, ctx, this->buf));
-        *(uint*)&_FAT[ctx.FAT_entry_offset] = ctx.table_value = CLUSTER_EOC;
-        TRY(write_fat(ctx)); // Write new FAT // Update FAT on disk
+        TRY(update_fat_entry(ctx, ctx.active_cluster, CLUSTER_EOC)); // Write new FAT // Update FAT on disk
 
         delete[] free_cluster_list;
     }

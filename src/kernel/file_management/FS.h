@@ -17,10 +17,8 @@ class Superblock;
 
 class FS
 {
-	friend Superblock;
-
 protected:
-	Superblock* superblock;
+	Superblock* const superblock;
 
 	BlockDevice* dev;
 	const blksize_t block_size;

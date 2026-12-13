@@ -175,7 +175,7 @@ struct directory
 
 struct ctx
 {
-	uint active_cluster, active_sector, FAT_sector, FAT_entry_offset, table_value, dir_entry_id;
+	uint active_cluster, active_sector, table_value, dir_entry_id;
 	bool buffer_updated = false; // Indicates whether cluster on disk at active_cluster is in FAT_drive->buf
 	// For FAT, FAT_drive->FAT is the only buffer used to modify the FAT table, so the in-memory buffer is always up to date
 };
@@ -198,9 +198,10 @@ class FAT : public FS
 
 	char* buf; // Buffer used to browse directories entries
 	DirEntry* entries; // Pointer to buf to read directories entries in it
-	unsigned char* _FAT; // Buffer to store FAT
 
 	SharedPointer<Inode> root_node = nullptr;
+	// The FAT is only accessed through this, never through dev, so that it is never read stale
+	const SharedPointer<Inode> dev_inode;
 
 	explicit FAT(BlockDevice* dev, fat_BS_t* bs);
 
@@ -236,7 +237,7 @@ class FAT : public FS
 	                                                  const SharedPointer<Dentry>& parent_dentry, const PathView::Component& name,
 	                                                  uint dir_entry_cluster, uint dir_entry_index);
 
-	Status write_fat(const ctx& ctx) const;
+	Status update_fat_entry(::ctx& ctx, uint cluster_id, uint32_t entry_new_value) const;
 
 	Status write_data_sectors(uint numsects, uint lba, const void* buffer, ctx& ctx) const;
 
@@ -256,6 +257,15 @@ class FAT : public FS
 
 	[[nodiscard]]
 	Status read_from_active_sector(ctx& ctx, void* buffer, uint offset, uint length) const;
+
+	// Byte offset on the device of a cluster's entry in the given copy of the FAT
+	[[nodiscard]] uint FAT_entry_offset(uint cluster_id, uint table) const;
+
+	// Cluster's entry in the given copy of the FAT, in the cached page holding it
+	// Whenever the data is modified, the associated cached page shall be marked dirty by the caller
+	Result<uint32_t*> get_FAT_entry(uint cluster_id, uint table) const;
+
+	Result<uint32_t> read_FAT_entry(uint cluster_id) const;
 public:
 	Result<SharedPointer<Dentry>> touch(SharedPointer<Dentry>& parent_dentry, const PathView::Component& entry_name) override;
 

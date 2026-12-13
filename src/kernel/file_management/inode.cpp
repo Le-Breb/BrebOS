@@ -8,13 +8,25 @@
 #include "../processes/process.h"
 #include "../utils/comparison.h"
 
+static mode_t type_mode(Inode::Type type)
+{
+    switch (type)
+    {
+        case Inode::File:
+            return S_IFREG | 0777;
+        case Inode::Dir:
+            return S_IFDIR | 0777;
+        case Inode::BlockDev:
+            return S_IFBLK | 0660;
+    }
+    return irrecoverable_error("Inode unsupported file type: %d", type);
+}
+
 Inode::Inode(const Superblock* superblock, uint size, Type type, ino_t id, nlink_t nlink, uid_t uid,
              gid_t gid, dev_t rdev, blkcnt_t blocks, time_t atime, time_t mtime, time_t ctime) : superblock(superblock),
-                                                                                                 size(size), type(type), id(id), mode((type == Dir ? S_IFDIR : S_IFREG) | 0777), nlink(nlink), uid(uid),
+                                                                                                 size(size), type(type), id(id), mode(type_mode(type)), nlink(nlink), uid(uid),
                                                                                                  gid(gid), rdev(rdev), blocks(blocks), atime(atime), mtime(mtime), ctime(ctime)
 {
-    if (type != Dir && type != File)
-        irrecoverable_error("Inode unsupported file type: %d", type);
 }
 
 Status Inode::add_cached_pages(uint first_file_page, uint n_pages, bool load)

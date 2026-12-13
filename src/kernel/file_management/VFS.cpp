@@ -666,7 +666,7 @@ bool VFS::mount(FS* fs)
 {
 	// Compute mount point
 	char mount_point[] = {'/', 'm', 'n', 't', '/', 'x', '\0'};
-	const char mount_id = '0' + Superblock::get_num_devices();
+	const char mount_id = '0' + mount_points->size();
 	constexpr auto id_off = 5;
 	mount_point[id_off] = mount_id;
 
@@ -676,10 +676,6 @@ bool VFS::mount(FS* fs)
 	if (!browse_to(mount_point).is_ok())
 		if (!mkdir(mount_point))
 			irrecoverable_error("%s: mkdir '%s' failed", __PRETTY_FUNCTION__, mount_point);
-
-	// Create FS superblock
-	if (!Superblock::add(mount_point, fs))
-		return false;
 
 	// Get and register FS root
 	const auto n = fs->get_root_node();
@@ -707,10 +703,6 @@ bool VFS::mount_rootfs(FS* fs)
 
 	// Compute mount point
 	char mount_point[] = {'/', '\0'};
-
-	// Create FS superblock
-	if (!Superblock::add(mount_point, fs))
-		return false;
 
 	// Get and register FS root
 	SharedPointer<Inode> n = fs->get_root_node();

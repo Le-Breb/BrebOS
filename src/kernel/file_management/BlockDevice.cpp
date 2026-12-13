@@ -1,6 +1,23 @@
 #include "BlockDevice.h"
 #include <utility>
 #include "../utils/comparison.h"
+#include "BdevFS.h"
+
+BlockDevice::BlockDevice(uint32_t block_size, dev_t dev, uint64_t total_size, uint32_t max_blocks_per_transfer) :
+    block_size(block_size), dev(dev), total_size(total_size), max_blocks_per_transfer(max_blocks_per_transfer),
+    bdev_fs(new BdevFS(block_size, this))
+{
+}
+
+BlockDevice::~BlockDevice()
+{
+    delete bdev_fs;
+}
+
+SharedPointer<Inode> BlockDevice::get_inode() const
+{
+    return bdev_fs->get_root_node();
+}
 
 Status BlockDevice::read_blocks(uint32_t block, uint32_t num_blocks, void* buffer)
 {

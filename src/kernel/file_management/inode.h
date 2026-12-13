@@ -17,7 +17,8 @@ public:
     enum Type
     {
         File,
-        Dir
+        Dir,
+        BlockDev
     };
 
     Inode(const Superblock* superblock, uint size, Type type, ino_t id, nlink_t nlink, uid_t uid, gid_t gid,
