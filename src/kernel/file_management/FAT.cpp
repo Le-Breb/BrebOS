@@ -394,6 +394,14 @@ Result<FAT*> FAT::from_block_device(BlockDevice* dev, uint start_lba)
     if (block_size != FAT_SECTOR_SIZE)
         return MAKE_ERR("FAT driver only supports device with a block size of %u bytes for now, got %u", FAT_SECTOR_SIZE, block_size);
 
+    // Every FAT copy must be reachable through the device inode, whose offsets are 32 bits
+    const auto ext_boot = (const fat_extBS_32_t*)fat_boot->extended_section;
+    const uint fat_size = fat_boot->table_size_16 == 0 ? ext_boot->table_size_32 : fat_boot->table_size_16;
+    const uint64_t fats_end = ((uint64_t)fat_boot->hidden_sector_count + fat_boot->reserved_sector_count +
+                               (uint64_t)fat_boot->table_count * fat_size) * FAT_SECTOR_SIZE;
+    if (fats_end > UINT32_MAX)
+        return MAKE_ERR("FAT ends at byte %llu of the device, past the first 4 GiB", fats_end);
+
     // Copy header in owned memory instead of relying on the current content of buf, which will be modified during
     // driver execution
     const auto owned_fat_boot = new fat_BS_t;
