@@ -1001,15 +1001,15 @@ Status FAT::resize(Inode* inode, uint new_size)
         uint next_cluster = curr_sector;
         if (new_num_data_sectors > 0)
         {
-            TRY(change_active_cluster(curr_sector, ctx, this->buf));
-            TRY(advance_in_cluster_chain(new_num_data_sectors - 1, ctx, this->buf));
+            TRY(change_active_cluster(curr_sector, ctx, nullptr));
+            TRY(advance_in_cluster_chain(new_num_data_sectors - 1, ctx, nullptr));
             next_cluster = ctx.table_value;
             TRY(update_fat_entry(ctx, ctx.active_cluster, CLUSTER_EOC));
         }
         // 2 - Clear the rest of the chain
         for (uint i = new_num_data_sectors; i < curr_num_data_sectors; i++)
         {
-            TRY(change_active_cluster(next_cluster, ctx, this->buf));
+            TRY(change_active_cluster(next_cluster, ctx, nullptr));
             next_cluster = ctx.table_value;
             TRY(update_fat_entry(ctx, ctx.active_cluster, 0));
         }
@@ -1048,19 +1048,19 @@ Status FAT::resize(Inode* inode, uint new_size)
         {
             for (uint i = 0; i < curr_num_data_sectors - 1; i++)
             {
-                TRY(change_active_cluster(curr_sector, ctx, this->buf));
+                TRY(change_active_cluster(curr_sector, ctx, nullptr));
                 curr_sector = ctx.table_value;
             }
         }
         // 2 - Add new chain entries
         for (uint i = clusters_to_be_registered_start_idx; i < num_added_clusters; i++)
         {
-            TRY(change_active_cluster(curr_sector, ctx, this->buf));
+            TRY(change_active_cluster(curr_sector, ctx, nullptr));
             TRY(update_fat_entry(ctx, ctx.active_cluster, free_cluster_list[i])); // Write new FAT // Update FAT on disk
             curr_sector = free_cluster_list[i];
         }
         // 3- Indicate EOC
-        TRY(change_active_cluster(curr_sector, ctx, this->buf));
+        TRY(change_active_cluster(curr_sector, ctx, nullptr));
         TRY(update_fat_entry(ctx, ctx.active_cluster, CLUSTER_EOC)); // Write new FAT // Update FAT on disk
 
         delete[] free_cluster_list;
