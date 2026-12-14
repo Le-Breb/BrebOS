@@ -43,9 +43,32 @@ namespace Memory
                     const uint file_offset = PAGE_ADDR(cached_page->file_page_id);
                     if (file_offset < inode->size) // Otherwise page is entirely past EOF (file shrank): nothing to write
                     {
-                        const size_t length = min(inode->size - file_offset, (uint)PAGE_SIZE);
-                        inode->superblock->get_fs()->write_buf_to_file(inode.get(), (void*)PAGE_ADDR(cached_page->kernel_pte), length, file_offset).expect();
+                        const uint block_size = inode->superblock->get_fs()->get_block_size();
+                        const uint page_end = min((uint)PAGE_SIZE, inode->size - file_offset); // Bytes of the page within the file
+                        uint block = 0;
+                        // Send contiguous ranges of dirty blocks to disk
+                        while (block * block_size < page_end)
+                        {
+                            if (!(cached_page->dirty_blocks & (1u << block)))
+                            {
+                                block++;
+                                continue;
+                            }
+
+                            // Run of contiguous dirty blocks within the file: [block, end)
+                            uint end = block + 1;
+                            while (end * block_size < page_end && cached_page->dirty_blocks & (1u << end))
+                                end++;
+
+                            const uint run_start = block * block_size;
+                            const uint length = min(end * block_size, page_end) - run_start;
+                            const void* data = (void*)(PAGE_ADDR(cached_page->kernel_pte) + run_start);
+                            inode->superblock->get_fs()->write_buf_to_file(
+                                inode.get(), data, length, file_offset + run_start).expect();
+                            block = end + 1; // end is clean or past EOF
+                        }
                     }
+                    cached_page->dirty_blocks = 0; // Clear dirty blocks mask
                     inode->cached_pages.clear_mark(cur_page_id, Inode::CacheMark::DIRTY);
                 }
             }

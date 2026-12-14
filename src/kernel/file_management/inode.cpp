@@ -71,7 +71,7 @@ Status Inode::add_cached_pages(uint first_file_page, uint n_pages, bool load)
     {
         const uint frame = PTE_FRAME(PTE(kernel_process->page_tables, first_pte + i));
         Memory::cached_page* cached_page = (Memory::cached_page*)Memory::CachedPageAllocator::get_instance()->alloc();
-        new (cached_page) Memory::cached_page(first_file_page + i, first_pte + i, frame, {});
+        new (cached_page) Memory::cached_page(first_file_page + i, first_pte + i, frame, 0, {});
         if (cached_pages.set(first_file_page + i, cached_page)) [[unlikely]]
             irrecoverable_error("%s: page %u of inode %llu was already cached", __func__, first_file_page + i, id);
         Memory::frame_cache_page[frame] = cached_page;
@@ -127,10 +127,17 @@ Status Inode::read_cached(void* buf, uint offset, uint length)
 
 void Inode::truncate_cached_pages(uint new_size)
 {
-    // Page containing the new end of file: zero past it. It stays within the file, so its dirty state is kept
+    // Page containing the new end of file: zero past it. It stays within the file, so its dirty state is kept. The
+    // zeroed blocks join the dirty mask, so that they reach the disk with the page if the file grows back
     if (const uint offset_in_page = ADDR_PAGE_OFF(new_size))
-        if (const Memory::cached_page* page = cached_pages.get(new_size / PAGE_SIZE))
+    {
+        if (Memory::cached_page* page = cached_pages.get(new_size / PAGE_SIZE))
+        {
             memset((char*)PAGE_ADDR(page->kernel_pte) + offset_in_page, 0, PAGE_SIZE - offset_in_page);
+            page->dirty_blocks |= Memory::blocks_mask(offset_in_page, PAGE_SIZE - offset_in_page,
+                                                      superblock->get_fs()->get_block_size());
+        }
+    }
 
     // Pages entirely past the new end of file are freed
     const uint first_page_past_eof = (new_size + PAGE_SIZE - 1) / PAGE_SIZE;

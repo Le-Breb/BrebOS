@@ -96,15 +96,23 @@ int File::write(void* buf, uint count)
 
         // Past the old end of file, the page holds zeros or what the disk had there: zero it, so that a gap between the
         // old end of file and the written data reads as zeros
+        const uint block_size = inode->superblock->get_fs()->get_block_size();
         char* page_addr = (char*)PAGE_ADDR(page->kernel_pte);
         if (page_start + PAGE_SIZE > old_size)
         {
             const uint zero_from = max(old_size, page_start) - page_start;
             memset(page_addr + zero_from, 0, PAGE_SIZE - zero_from);
+            // The zeros must reach the disk too, which still holds whatever the newly allocated clusters held
+            page->dirty_blocks |= Memory::blocks_mask(zero_from, PAGE_SIZE - zero_from, block_size);
         }
 
+        // Write data in cache
         memcpy(page_addr + offset_in_page, (char*)buf + processed_bytes, n);
+        page->dirty_blocks |= Memory::blocks_mask(offset_in_page, n, block_size);
+
+        // Mark page as dirty
         inode->cached_pages.set_mark(page->file_page_id, Inode::CacheMark::DIRTY);
+
         processed_bytes += n;
     }
 

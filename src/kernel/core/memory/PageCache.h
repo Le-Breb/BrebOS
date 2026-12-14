@@ -20,12 +20,23 @@ namespace Memory
         uint file_page_id;
         uint kernel_pte;
         uint frame_id;
+        uint8_t dirty_blocks;
 
         // Reverse map: tells every (page_table, PTE) that maps that frame
         list<rmap_entry> rmap;
     };
 
     using CachedPageAllocator = SlabAllocatorT<cached_page>;
+
+    // Mask of the blocks of a page touched by [offset_in_page, offset_in_page + length), which must fit in the page
+    inline uint8_t blocks_mask(uint offset_in_page, uint length, uint block_size)
+    {
+        if (!length)
+            return 0;
+        const uint first = offset_in_page / block_size;
+        const uint last = (offset_in_page + length - 1) / block_size;
+        return (uint8_t)(((1u << (last + 1)) - 1) & ~((1u << first) - 1));
+    }
 
     // Inodes with dirty cached pages. Being referenced here keeps them alive until they are written back
     extern list<SharedPointer<Inode>> dirty_inodes;

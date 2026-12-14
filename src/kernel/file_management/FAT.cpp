@@ -204,6 +204,12 @@ void CachedData::mark_dev_dirty(uint offset, uint length) const
     if (ADDR_PAGE_OFF(offset) + length > PAGE_SIZE)
         irrecoverable_error("%s: dirtied region spans over multiple pages, this is not supported", __PRETTY_FUNCTION__);
 
+    // Update dirty blocks mask
+    const uint block_size = dev_inode->superblock->get_fs()->get_block_size();
+    // Should be safe to call expect since the cached page should be present if it's dirty
+    dev_inode->get_cached_page(ADDR_PAGE(offset), true).expect()->dirty_blocks |=
+        Memory::blocks_mask(ADDR_PAGE_OFF(offset), length, block_size);
+
     // Mark the page dirty
     dev_inode->cached_pages.set_mark(ADDR_PAGE(offset), Inode::CacheMark::DIRTY);
     if (!Memory::dirty_inodes.contains(dev_inode))
