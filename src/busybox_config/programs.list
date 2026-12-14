@@ -20,3 +20,4 @@ printf
 wc
 yes
 grep
+cmp
