@@ -144,7 +144,7 @@ class __attribute__((packed)) DirEntry
 public:
 	char name[DIR_ENTRY_NAME_LEN]{};
 	uint8_t attrs;
-	const uint8_t NTRes = 0;
+	uint8_t NTRes = 0;
 	uint8_t creation_time_tenth;
 	int16_t creation_time;
 	int16_t creation_date;
@@ -191,11 +191,115 @@ struct directory
 	uint32_t num_entries;
 };
 
-struct ctx
+class CachedData
 {
-	uint active_cluster, active_sector, table_value, dir_entry_id;
-	bool buffer_updated = false; // Indicates whether cluster on disk at active_cluster is in FAT_drive->buf
-	// For FAT, FAT_drive->FAT is the only buffer used to modify the FAT table, so the in-memory buffer is always up to date
+	const SharedPointer<Inode> dev_inode;
+public:
+	explicit CachedData(const SharedPointer<Inode>& dev_inode) : dev_inode(dev_inode) {}
+
+	// Bytes at a given offset of the device, in the cached page holding them. The caller marks the page dirty after
+	// modifying them
+	Result<void*> get_dev_bytes(uint offset) const
+	{
+		const Memory::cached_page* cached_page = TRY(dev_inode->get_cached_page(ADDR_PAGE(offset), true));
+		return make_ok((void*)(PAGE_ADDR(cached_page->kernel_pte) + ADDR_PAGE_OFF(offset)));
+	}
+
+	// Marks the cached page holding a byte of the device dirty, so that sync writes it back
+	void mark_dev_dirty(uint offset, uint length) const;
+};
+
+class DirEntries
+{
+
+};
+
+class FAT_Table : public CachedData
+{
+	const uint first_fat_sector;
+	const uint fat_size;
+	const uint table_count;
+	const uint fsinfo_offset;
+	bool free_count_known;
+
+public:
+	FAT_Table(const SharedPointer<Inode>& dev_inode, uint first_fat_sector, uint fat_size, uint table_count,
+		uint fsinfo_offset, bool free_count_known)
+		: CachedData(dev_inode),
+		  first_fat_sector(first_fat_sector),
+		  fat_size(fat_size),
+		  table_count(table_count),
+		  fsinfo_offset(fsinfo_offset),
+		  free_count_known(free_count_known)
+	{
+	}
+
+private:
+	// Byte offset on the device of a cluster's entry in the given copy of the FAT
+	[[nodiscard]] uint FAT_entry_offset(uint cluster_id, uint table) const;
+
+public:
+	Status update_fat_entry(uint cluster_id, uint32_t entry_new_value) const;
+
+	// Cluster's entry in the given copy of the FAT, in the cached page holding it
+	// Whenever the data is modified, the associated cached page shall be marked dirty by the caller
+	Result<uint32_t*> get_FAT_entry(uint cluster_id, uint table) const;
+
+	Result<uint32_t> read_FAT_entry(uint cluster_id) const;
+
+	Result<uint> next_cluster_in_chain(uint cluster_id, uint table = 0) const;
+
+	void set_free_count_known(bool new_value);
+};
+
+class RawIO
+{
+	BlockDevice* dev;
+	const FAT_Table& fat_table;
+
+	const uint sectors_per_cluster;
+	const uint first_data_sector;
+
+	uint active_cluster, active_sector;
+
+public:
+	RawIO(BlockDevice* dev, const FAT_Table& fat_table, uint sectors_per_cluster,
+		uint first_data_sector, uint active_cluster)
+		: dev(dev),
+		  fat_table(fat_table),
+		  sectors_per_cluster(sectors_per_cluster),
+		  first_data_sector(first_data_sector),
+		  active_cluster(active_cluster),
+		  active_sector(FIRST_SECTOR_OF_CLUSTER(active_cluster, sectors_per_cluster, first_data_sector))
+	{
+	}
+
+private:
+	Result<uint> get_table_value() const;
+	Status load_sector_at_active_cluster(void* buffer) const;
+	Status read_from_active_sector(uint offset, uint length, void* buffer) const;
+	Status update_active_sector(uint offset, uint length, const void* buffer) const;
+	Status write_data_sectors(uint num_sectors, const void* buffer) const;
+public:
+	void change_active_cluster(uint new_active_cluster);
+	Status advance_in_cluster_chain(uint num_clusters);
+	/**
+	 * Reads part of the active sector and load it in the provided buffer
+	 * @param offset offset in active sector to read the data from
+	 * @param length number oof bytes to read
+	 * @param buffer buffer to load the data to
+	 * @param loaded_bytes return value, how many bytes were successfully loaded
+	 * @return status of the operation
+	 */
+	Status read_bytes(uint offset, uint length, void* buffer, uint& loaded_bytes);
+	/**
+	 * Updates part of the active sector with new data on disk
+	 * @param buffer data to be written to the active sector
+	 * @param offset offset in active sector to write the data to
+	 * @param length number of bytes to write
+	 * @return status of the operation
+	 */
+	Status write_bytes(uint offset, uint length, const void* buffer);
 };
 
 /* FAT32 driver */
@@ -214,26 +318,18 @@ class FAT : public FS
 	const uint data_sectors;
 	const uint total_clusters;
 
-	char* buf; // Buffer used to browse directories entries
-	DirEntry* entries; // Pointer to buf to read directories entries in it
-
 	SharedPointer<Inode> root_node = nullptr;
 	// The FAT is only accessed through this, never through dev, so that it is never read stale
 	const SharedPointer<Inode> dev_inode;
 
 	const uint fsinfo_offset; // Byte offset of the FSInfo sector on the device
 	bool fsinfo_valid = false; // Whether the FSInfo sector is maintained
-	bool free_count_known = false; // Whether FSInfo's free count is maintained
+
+	FAT_Table fat_table;
+	CachedData cached_data;
 
 	// Checks the FSInfo sector and which of its hints can be maintained
 	Status load_fsinfo();
-
-	// Bytes at a given offset of the device, in the cached page holding them. The caller marks the page dirty after
-	// modifying them
-	Result<void*> get_dev_bytes(uint offset) const;
-
-	// Marks the cached page holding a byte of the device dirty, so that sync writes it back
-	void mark_dev_dirty(uint offset) const;
 
 	explicit FAT(BlockDevice* dev, fat_BS_t* bs);
 
@@ -247,57 +343,23 @@ class FAT : public FS
 
 	Result<uint*> get_free_clusters(size_t n) const;
 
-	/**Set environment to target a certain cluster
-	 *
-	 * @param new_active_cluster cluster we want to explore. Updates provided environment variables.
-	 * @param ctx
-	 * @param buffer
-	 * @return boolean indicating whether the operation succeeded
-	 */
-	Status
-	change_active_cluster(uint new_active_cluster, ctx& ctx, void* buffer) const;
-
 	static bool is_FAT(const fat_BS_t* fat_boot);
 
 	static FAT_type get_FAT_type(const fat_BS_t* fat_boot);
 
-	Result<uint> get_child_dir_entry_id(const SharedPointer<Dentry>& parent_dentry, const PathView::Component& name, ctx& ctx);
+	Result<uint> get_child_dir_entry(const SharedPointer<Dentry>& parent_dentry, const PathView::Component& name, DirEntry& dir_entry, uint& entry_cluster) const;
 
 	SharedPointer<Dentry> get_child_dentry(SharedPointer<Dentry>& parent_dentry, const PathView::Component& name) override;
 
 	Result<SharedPointer<Dentry>> dir_entry_to_dentry(const DirEntry& dir_entry,
 	                                                  const SharedPointer<Dentry>& parent_dentry, const PathView::Component& name,
-	                                                  uint dir_entry_cluster, uint dir_entry_index);
+	                                                  uint dir_entry_cluster, uint dir_entry_index) const;
 
-	Status update_fat_entry(::ctx& ctx, uint cluster_id, uint32_t entry_new_value) const;
+	Result<DirEntry*> get_dir_entries(uint cluster_id) const;
 
-	Status write_data_sectors(uint numsects, uint lba, const void* buffer, ctx& ctx) const;
+	uint cluster_byte_offset(uint cluster_id) const;
 
-	[[nodiscard]]
-	Status advance_in_cluster_chain(uint n_clusters, ctx& ctx, void* buffer) const;
-
-	/**
-	 * Updates part of the active sector with new data on disk
-	 * @param ctx context struct
-	 * @param buffer data to be written to the active sector
-	 * @param offset offset in active sector to write the data to
-	 * @param length number of bytes to write
-	 * @return status of the operation
-	 */
-	[[nodiscard]]
-	Status update_active_sector(ctx& ctx, const void* buffer, uint offset, uint length) const;
-
-	[[nodiscard]]
-	Status read_from_active_sector(ctx& ctx, void* buffer, uint offset, uint length) const;
-
-	// Byte offset on the device of a cluster's entry in the given copy of the FAT
-	[[nodiscard]] uint FAT_entry_offset(uint cluster_id, uint table) const;
-
-	// Cluster's entry in the given copy of the FAT, in the cached page holding it
-	// Whenever the data is modified, the associated cached page shall be marked dirty by the caller
-	Result<uint32_t*> get_FAT_entry(uint cluster_id, uint table) const;
-
-	Result<uint32_t> read_FAT_entry(uint cluster_id) const;
+	RawIO new_RawIO(uint active_cluster) const;
 public:
 	Result<SharedPointer<Dentry>> touch(SharedPointer<Dentry>& parent_dentry, const PathView::Component& entry_name) override;
 
