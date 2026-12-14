@@ -31,12 +31,17 @@ extern "C" bool fpu_init_asm_();
 // Todo: make signals be able to interrupt sleep
 // Todo: refactor scheduler
 // Todo: more robust TCP stack
-// Todo: optimize ELF loading (investigate all possible sources of poor performance. FAT can be sped up with FAT cache)
 // Todo: add a deallocator for register_physical_data and identity_map and physically_aligned_malloc
 // Todo: check global code review
-// Todo: check issues regarding recursive page faults caused by page tables lazy allocation
 // Todo: add an LRU cache for evictable dentries and free some space from there. Full virtual entries (like /dev/null) should have an additional refcount held by VFS to never be put in LRU
-// Todo: make shared library actually shared in memory
+// Todo: textual system to communicate with host
+// Todo: cache eviction
+// Todo: FAT per-inode cluster chain cache (like Linux fs/fat/cache.c): each read still re-walks the chain from the first cluster, in memory (4 MiB cold read ~0.9 s)
+// Todo: `cat /bin/seq | wc -c` GPFs in userland after 65536 bytes (eip 0x41210a03), predates the radix tree page cache
+// Todo: devFS (in order to have /dev/sdX)
+// Todo: load shared libs with mmap, make them shared between processes
+// Todo: 64-bit file offsets: Inode::size, FS API offsets, FileInterface::offset and lseek are 32-bit (4 GiB limit, 2 GiB for lseek; device inodes are capped at 4 GiB)
+// Todo: sleep until USB transfer completion instead of spinning in xHCI::wait_for_transfer_event (CPU busy and preemption locked during every disk read)
 extern "C" int kmain(uint ebx) // Ebx contains GRUB's multiboot2 structure pointer
 {
     Interrupts::disable_asm();
