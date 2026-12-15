@@ -3,7 +3,7 @@
 #include "../fb.h"
 #include "../PIT.h"
 #include "../../processes/scheduler.h"
-#include "../../file_management/superblock.h"
+#include "../../file_management/FS.h"
 
 namespace Memory
 {
@@ -43,7 +43,7 @@ namespace Memory
                     const uint file_offset = PAGE_ADDR(cached_page->file_page_id);
                     if (file_offset < inode->size) // Otherwise page is entirely past EOF (file shrank): nothing to write
                     {
-                        const uint block_size = inode->superblock->get_fs()->get_block_size();
+                        const uint block_size = inode->fs->get_block_size();
                         const uint page_end = min((uint)PAGE_SIZE, inode->size - file_offset); // Bytes of the page within the file
                         uint block = 0;
                         // Send contiguous ranges of dirty blocks to disk
@@ -63,7 +63,7 @@ namespace Memory
                             const uint run_start = block * block_size;
                             const uint length = min(end * block_size, page_end) - run_start;
                             const void* data = (void*)(PAGE_ADDR(cached_page->kernel_pte) + run_start);
-                            inode->superblock->get_fs()->write_buf_to_file(
+                            inode->fs->write_buf_to_file(
                                 inode.get(), data, length, file_offset + run_start).expect();
                             block = end + 1; // end is clean or past EOF
                         }

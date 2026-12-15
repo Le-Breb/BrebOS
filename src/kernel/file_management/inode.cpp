@@ -2,7 +2,7 @@
 
 #include <kstring.h>
 
-#include "superblock.h"
+#include "FS.h"
 #include "../core/fb.h"
 #include "../core/memory/memory.h"
 #include "../processes/process.h"
@@ -22,8 +22,8 @@ static mode_t type_mode(Inode::Type type)
     return irrecoverable_error("Inode unsupported file type: %d", type);
 }
 
-Inode::Inode(const Superblock* superblock, uint size, Type type, ino_t id, nlink_t nlink, uid_t uid,
-             gid_t gid, dev_t rdev, blkcnt_t blocks, time_t atime, time_t mtime, time_t ctime) : superblock(superblock),
+Inode::Inode(FS* fs, uint size, Type type, ino_t id, nlink_t nlink, uid_t uid,
+             gid_t gid, dev_t rdev, blkcnt_t blocks, time_t atime, time_t mtime, time_t ctime) : fs(fs),
                                                                                                  size(size), type(type), id(id), mode(type_mode(type)), nlink(nlink), uid(uid),
                                                                                                  gid(gid), rdev(rdev), blocks(blocks), atime(atime), mtime(mtime), ctime(ctime)
 {
@@ -53,7 +53,7 @@ Status Inode::add_cached_pages(uint first_file_page, uint n_pages, bool load)
     {
         const uint file_offset = PAGE_ADDR(first_file_page);
         const uint length = min(PAGE_ADDR(n_pages), size - file_offset);
-        const Status status = superblock->get_fs()->load_file_to_buf(mem, this, file_offset, length, loaded_bytes);
+        const Status status = fs->load_file_to_buf(mem, this, file_offset, length, loaded_bytes);
         if (!status.is_ok() || loaded_bytes != length)
         {
             for (uint i = 0; i < n_pages; i++)
@@ -135,7 +135,7 @@ void Inode::truncate_cached_pages(uint new_size)
         {
             memset((char*)PAGE_ADDR(page->kernel_pte) + offset_in_page, 0, PAGE_SIZE - offset_in_page);
             page->dirty_blocks |= Memory::blocks_mask(offset_in_page, PAGE_SIZE - offset_in_page,
-                                                      superblock->get_fs()->get_block_size());
+                                                      fs->get_block_size());
         }
     }
 

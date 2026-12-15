@@ -1,7 +1,7 @@
 #include "FileInterface.h"
 
 #include "kstring.h"
-#include "superblock.h"
+#include "FS.h"
 #include "../utils/comparison.h"
 #include <errno.h>
 #include "../core/fb.h"
@@ -74,7 +74,7 @@ int File::write(void* buf, uint count)
     // Grow the file if needed
     const uint old_size = inode->size;
     if (offset + count > inode->size)
-        if (!inode->superblock->get_fs()->resize(inode.get(), offset + count).warn_is_ok())
+        if (!inode->fs->resize(inode.get(), offset + count).warn_is_ok())
             return -EIO; // IO error
 
     // Write in the page cache: the disk never reads buf directly, and pages are written back by sync
@@ -96,7 +96,7 @@ int File::write(void* buf, uint count)
 
         // Past the old end of file, the page holds zeros or what the disk had there: zero it, so that a gap between the
         // old end of file and the written data reads as zeros
-        const uint block_size = inode->superblock->get_fs()->get_block_size();
+        const uint block_size = inode->fs->get_block_size();
         char* page_addr = (char*)PAGE_ADDR(page->kernel_pte);
         if (page_start + PAGE_SIZE > old_size)
         {
@@ -126,7 +126,7 @@ int File::write(void* buf, uint count)
 
 int File::fstat(struct stat* statbuf)
 {
-    statbuf->st_dev = inode->superblock->get_fs()->get_device()->get_dev();
+    statbuf->st_dev = inode->fs->get_device()->get_dev();
     statbuf->st_ino = inode->id;
     statbuf->st_mode = inode->mode;
     statbuf->st_nlink = inode->nlink;
@@ -134,7 +134,7 @@ int File::fstat(struct stat* statbuf)
     statbuf->st_gid = inode->gid;
     statbuf->st_rdev = 0;
     statbuf->st_size = (off_t)inode->size;
-    statbuf->st_blksize = inode->superblock->get_fs()->get_block_size();
+    statbuf->st_blksize = inode->fs->get_block_size();
     statbuf->st_blocks = inode->blocks;
     statbuf->st_atime = inode->atime;
     statbuf->st_mtime = inode->mtime;

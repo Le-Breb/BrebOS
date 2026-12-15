@@ -7,7 +7,7 @@ BdevFS::BdevFS(blksize_t block_size, BlockDevice* dev) : FS(block_size, dev)
 {
     // Inode sizes are 32 bits: only the beginning of the device is reachable
     const uint size = (uint)min(dev->get_total_size(), (uint64_t)PAGE_ALIGN(UINT32_MAX));
-    inode = SharedPointer<Inode>(new Inode(superblock, size, Inode::BlockDev, 0, 1, 0, 0, dev->get_dev(),
+    inode = SharedPointer<Inode>(new Inode(this, size, Inode::BlockDev, 0, 1, 0, 0, dev->get_dev(),
                                            (blkcnt_t)(dev->get_total_size() / 512), 0, 0, 0));
 }
 

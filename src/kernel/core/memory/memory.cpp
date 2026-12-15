@@ -1,6 +1,6 @@
 #include "memory.h"
 
-#include "../../file_management/superblock.h"
+#include "../../file_management/FS.h"
 #include "../../processes/ELFTools.h"
 #include "../../utils/optional.h"
 using namespace Memory;

@@ -9,25 +9,25 @@
 #define MAX_INODES 512
 
 /**
- * Known inodes of all file systems, identified by superblock and id. \n
+ * Known inodes of all file systems, identified by FS and id. \n
  * A file must never have two inodes (each has its own page cache): file systems must look here before creating one.
  */
 class InodeCache
 {
 	struct inode_key
 	{
-		const Superblock* superblock;
+		const FS* fs;
 		ino_t id;
 	};
 	struct inode_equality
 	{
-		bool operator()(const SharedPointer<Inode>& a, const SharedPointer<Inode>& b) const {return a->superblock == b->superblock && a->id == b->id;}
-		bool operator()(const SharedPointer<Inode>& a, const inode_key& b) const {return a->superblock == b.superblock && a->id == b.id;}
+		bool operator()(const SharedPointer<Inode>& a, const SharedPointer<Inode>& b) const {return a->fs == b->fs && a->id == b->id;}
+		bool operator()(const SharedPointer<Inode>& a, const inode_key& b) const {return a->fs == b.fs && a->id == b.id;}
 	};
 	struct inode_hash
 	{
 		uint32_t operator()(const inode_key& key) const;
-		uint32_t operator()(const SharedPointer<Inode>& val) const {return (*this)(inode_key{val->superblock, val->id});}
+		uint32_t operator()(const SharedPointer<Inode>& val) const {return (*this)(inode_key{val->fs, val->id});}
 	};
 
 	using inode_set_t = UnorderedSet<SharedPointer<Inode>, MAX_INODES, inode_hash, inode_equality>;
@@ -40,7 +40,7 @@ public:
 	static void shutdown();
 
 	// Returns the inode with this id, or nullptr if it is not cached
-	static SharedPointer<Inode> find(const Superblock* superblock, ino_t id);
+	static SharedPointer<Inode> find(const FS* fs, ino_t id);
 
 	// Adds an inode, which must not be cached already. Fails if the cache is full of inodes in use
 	static Status add(const SharedPointer<Inode>& inode);

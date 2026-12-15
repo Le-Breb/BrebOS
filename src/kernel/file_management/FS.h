@@ -10,16 +10,12 @@
 
 #include "BlockDevice.h"
 
-class Superblock;
-
 #define DEV_ATA_PRIMARY_MASTER_MAJOR 3
 #define DEV_USB_MASS_STORAGE_MAJOR   7
 
 class FS
 {
 protected:
-	Superblock* const superblock;
-
 	BlockDevice* dev;
 	const blksize_t block_size;
 

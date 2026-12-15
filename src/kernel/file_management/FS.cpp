@@ -3,13 +3,12 @@
 #include "ATA_Drive.h"
 #include "Disk.h"
 #include "FAT.h"
-#include "superblock.h"
 #include "USB_Drive.h"
 #include "../../../bootloader/ATA.h"
 #include "USB/SCSI.h"
 #include "USB/USB.h"
 
-FS::FS(blksize_t block_size, BlockDevice* dev) : superblock(new Superblock(this)), dev(dev), block_size(block_size)
+FS::FS(blksize_t block_size, BlockDevice* dev) : dev(dev), block_size(block_size)
 {
 }
 
@@ -49,7 +48,6 @@ bool FS::enumerate_block_device(BlockDevice* block_device)
 
 FS::~FS()
 {
-	delete superblock;
 }
 
 SharedPointer<Dentry> FS::get_child_dentry(SharedPointer<Dentry>&, const PathView::Component&)

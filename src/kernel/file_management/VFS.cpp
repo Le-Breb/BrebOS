@@ -1,7 +1,6 @@
 #include "VFS.h"
 #include "FAT.h"
 #include "InodeCache.h"
-#include "superblock.h"
 #include <kstring.h>
 
 #include "../core/fb.h"
@@ -27,8 +26,8 @@ bool VFS::cached_dentry_equality::operator()(const dentry_cache_key& a, const de
 	if (a.parent != b.parent || a.name.len != b.name.len)
 		return false;
 
-	const Superblock* superblock = a.parent ? a.parent->inode->superblock : nullptr; // No parent: root
-	return superblock && superblock->get_fs()->is_case_insensitive() ?
+	const FS* fs = a.parent ? a.parent->inode->fs : nullptr; // No parent: root
+	return fs && fs->is_case_insensitive() ?
 		a.name.equals_ignore_case(b.name) : !memcmp(a.name.ptr, b.name.ptr, a.name.len);
 }
 
@@ -60,7 +59,7 @@ void VFS::init()
 	for (auto it = FS::block_devices->begin(); it != FS::block_devices->end(); ++it)
 	{
 		dev_fs_mount_path[7] = 'a' + (it - FS::block_devices->begin());
-		mount(PathView::build(dev_fs_mount_path.c_str()).expect(), (*it)->get_inode()->superblock->get_fs());
+		mount(PathView::build(dev_fs_mount_path.c_str()).expect(), (*it)->get_inode()->fs);
 	}
 
 	// Mount other File Systems
@@ -109,7 +108,7 @@ SharedPointer<Dentry> VFS::touch(const char* pathname, const char* work_dir)
 		existing_entry_res.is_ok())
 		return std::move(existing_entry_res).expect();
 
-	auto dentry_res = parent_dentry->inode->superblock->get_fs()->touch(parent_dentry, file_name);
+	auto dentry_res = parent_dentry->inode->fs->touch(parent_dentry, file_name);
 	auto dentry = WARN_TRY_OR_RETURN(dentry_res, nullptr);
 	if (dentry)
 		cache_dentry(dentry);
@@ -147,7 +146,7 @@ SharedPointer<Dentry> VFS::create_dir(const PathView& path, int& err)
 	if (browse_to(PathView(name.ptr, name.len), dentry).is_ok())
 		create_dir_leave_with_error(-EEXIST)
 
-	auto dentry_res = dentry->inode->superblock->get_fs()->mkdir(dentry, name);
+	auto dentry_res = dentry->inode->fs->mkdir(dentry, name);
 	if (!dentry_res.warn_is_ok())
 		create_dir_leave_with_error(-EIO)
 
@@ -232,7 +231,7 @@ Result<SharedPointer<Dentry>> VFS::browse_to(const PathView& path, const SharedP
 	}
 
 	// Pure virtual node, cannot do anything there
-	if (!dentry->inode->superblock)
+	if (!dentry->inode->fs)
 		return MAKE_ERR("%s targets full virtual Inode", path.data());
 
 	// We browsed up to a file's cached dentry, but we haven't finished browsing (i.e., part of the path targets a file)
@@ -254,7 +253,7 @@ Result<SharedPointer<Dentry>> VFS::browse_to(const PathView& path, const SharedP
 		else
 		{
 			// Ask the FS dentry belongs to, which changes when crossing a mount point
-			next_entry = dentry->inode->superblock->get_fs()->get_child_dentry(dentry, name);
+			next_entry = dentry->inode->fs->get_child_dentry(dentry, name);
 
 			// Name does not exist: cache a negative dentry so that next lookups don't have to ask the FS again.
 			// Note: get_child_dentry returning nullptr must only mean "not found", never an I/O error
@@ -564,7 +563,7 @@ int VFS::fstat(int fd, struct stat* statbuf)
 bool VFS::resize(Inode* inode, size_t new_size)
 {
 	const uint old_size = inode->size; // Updated by the FS
-	if (!inode->superblock->get_fs()->resize(inode, new_size).warn_is_ok())
+	if (!inode->fs->resize(inode, new_size).warn_is_ok())
 		return false;
 
 	if (new_size < old_size)
@@ -621,7 +620,7 @@ int VFS::getdents(int fd, void* buffer, size_t max_size, size_t* bytes_read)
 	if (dir->inode->type != Inode::Dir)
 		return -ENOTDIR;
 
-	if (!dir->inode->superblock->get_fs()->getdents(dir->inode.get(), buffer, max_size, bytes_read, sys_fd->offset).warn_is_ok())
+	if (!dir->inode->fs->getdents(dir->inode.get(), buffer, max_size, bytes_read, sys_fd->offset).warn_is_ok())
 		return -EIO;
 
 	return 0;

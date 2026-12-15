@@ -9,7 +9,7 @@
 #include "../utils/Result.h"
 #include "../utils/RadixTree.h"
 
-class Superblock;
+class FS;
 
 class Inode
 {
@@ -21,7 +21,7 @@ public:
         BlockDev
     };
 
-    Inode(const Superblock* superblock, uint size, Type type, ino_t id, nlink_t nlink, uid_t uid, gid_t gid,
+    Inode(FS* fs, uint size, Type type, ino_t id, nlink_t nlink, uid_t uid, gid_t gid,
           dev_t rdev, blkcnt_t blocks, time_t atime, time_t mtime, time_t ctime);
 
     enum CacheMark : uint { DIRTY = 0 };
@@ -56,7 +56,7 @@ public:
      */
     void truncate_cached_pages(uint new_size);
 
-    const Superblock* superblock;
+    FS* const fs;
     uint size;
 
     const Type type;

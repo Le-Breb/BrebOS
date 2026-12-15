@@ -2,7 +2,6 @@
 #include <kstddef.h>
 #include "ATA.h"
 #include <kstring.h>
-#include "superblock.h"
 #include "dentry.h"
 #include "InodeCache.h"
 #include "../core/fb.h"
@@ -216,7 +215,7 @@ void CachedData::mark_dev_dirty(uint offset, uint length) const
         irrecoverable_error("%s: dirtied region spans over multiple pages, this is not supported", __PRETTY_FUNCTION__);
 
     // Update dirty blocks mask
-    const uint block_size = dev_inode->superblock->get_fs()->get_block_size();
+    const uint block_size = dev_inode->fs->get_block_size();
     // Should be safe to call expect since the cached page should be present if it's dirty
     dev_inode->get_cached_page(ADDR_PAGE(offset), true).expect()->dirty_blocks |=
         Memory::blocks_mask(ADDR_PAGE_OFF(offset), length, block_size);
@@ -241,9 +240,9 @@ list<FAT*>* FAT::drives = nullptr;
         return nullptr;        \
     }
 
- FAT_Inode::FAT_Inode(const Superblock* superblock, uint size, Type type, ino_t id, nlink_t nlink, uid_t uid,
+ FAT_Inode::FAT_Inode(FS* fs, uint size, Type type, ino_t id, nlink_t nlink, uid_t uid,
      gid_t gid, dev_t rdev, blkcnt_t blocks, time_t atime, time_t mtime, time_t ctime, uint first_cluster,
-     uint dir_entry_cluster, uint dir_entry_index) : Inode(superblock, size, type, id, nlink, uid, gid, rdev,
+     uint dir_entry_cluster, uint dir_entry_index) : Inode(fs, size, type, id, nlink, uid, gid, rdev,
          blocks, atime, mtime, ctime), first_cluster(first_cluster), dir_entry_cluster(dir_entry_cluster), dir_entry_index(dir_entry_index)
  {
  }
@@ -690,10 +689,10 @@ SharedPointer<Dentry> FAT::get_child_dentry(SharedPointer<Dentry>& parent_dentry
 Result<SharedPointer<Dentry>> FAT::dir_entry_to_dentry(const DirEntry& dir_entry,
                                                        const SharedPointer<Dentry>& parent_dentry,
                                                        const PathView::Component& name, uint dir_entry_cluster,
-                                                       uint dir_entry_index) const
+                                                       uint dir_entry_index)
 {
     const ino_t id = inode_id(dir_entry_cluster, dir_entry_index);
-    if (const SharedPointer<Inode> inode = InodeCache::find(superblock, id))
+    if (const SharedPointer<Inode> inode = InodeCache::find(this, id))
         return make_ok<SharedPointer<Dentry>>(new Dentry(inode, parent_dentry, name));
 
     const Inode::Type inode_type = dir_entry.attrs & DIRECTORY ? Inode::Dir : Inode::File;
@@ -714,7 +713,7 @@ Result<SharedPointer<Dentry>> FAT::dir_entry_to_dentry(const DirEntry& dir_entry
             blocks++;
         } while (curr_cluster < CLUSTER_MIN_EOC);
     }
-    const SharedPointer<Inode> inode(new FAT_Inode(superblock, dir_entry.file_size, inode_type, id, 1, 0, 0, 0,
+    const SharedPointer<Inode> inode(new FAT_Inode(this, dir_entry.file_size, inode_type, id, 1, 0, 0, 0,
                                blocks, 0, 0, 0, dir_entry.first_cluster_addr(), dir_entry_cluster, dir_entry_index));
     TRY(InodeCache::add(inode));
 
@@ -931,7 +930,7 @@ SharedPointer<Inode> FAT::get_root_node()
 {
     if (!root_node)
         // Root directory has no directory entry: dir_entry_cluster = 0
-        root_node = SharedPointer<Inode>(new FAT_Inode(superblock, 0, Inode::Dir, 0, 1, 0, 0, 1, 0, 0, 0, 0, extBS_32.root_cluster, 0, 0));
+        root_node = SharedPointer<Inode>(new FAT_Inode(this, 0, Inode::Dir, 0, 1, 0, 0, 1, 0, 0, 0, 0, extBS_32.root_cluster, 0, 0));
     return root_node;
 }
 

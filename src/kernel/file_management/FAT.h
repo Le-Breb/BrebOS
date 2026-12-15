@@ -44,7 +44,7 @@
 class FAT_Inode : public Inode
 {
 public:
-	FAT_Inode(const Superblock* superblock, uint size, Type type, ino_t id, nlink_t nlink, uid_t uid, gid_t gid,
+	FAT_Inode(FS* fs, uint size, Type type, ino_t id, nlink_t nlink, uid_t uid, gid_t gid,
 		  dev_t rdev, blkcnt_t blocks, time_t atime, time_t mtime, time_t ctime, uint first_cluster, uint dir_entry_first_cluster, uint dir_entry_index);
 
 	uint first_cluster; // 0 if file is empty
@@ -351,7 +351,7 @@ class FAT : public FS
 
 	Result<SharedPointer<Dentry>> dir_entry_to_dentry(const DirEntry& dir_entry,
 	                                                  const SharedPointer<Dentry>& parent_dentry, const PathView::Component& name,
-	                                                  uint dir_entry_cluster, uint dir_entry_index) const;
+	                                                  uint dir_entry_cluster, uint dir_entry_index);
 
 	// FAT has no inode number: identify a file by the offset of its directory entry on the device.
 	ino_t inode_id(uint dir_entry_cluster, uint dir_entry_index) const;
