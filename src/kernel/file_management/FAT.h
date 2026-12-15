@@ -180,8 +180,6 @@ public:
 	[[nodiscard]] inline uint32_t first_cluster_addr() const;
 
 	[[nodiscard]] char* get_extension() const;
-
-	[[nodiscard]] uint32_t get_inode() const;
 };
 
 struct directory
@@ -354,6 +352,9 @@ class FAT : public FS
 	Result<SharedPointer<Dentry>> dir_entry_to_dentry(const DirEntry& dir_entry,
 	                                                  const SharedPointer<Dentry>& parent_dentry, const PathView::Component& name,
 	                                                  uint dir_entry_cluster, uint dir_entry_index) const;
+
+	// FAT has no inode number: identify a file by the offset of its directory entry on the device.
+	ino_t inode_id(uint dir_entry_cluster, uint dir_entry_index) const;
 
 	Result<DirEntry*> get_dir_entries(uint cluster_id) const;
 

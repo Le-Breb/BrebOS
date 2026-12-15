@@ -4,6 +4,7 @@
 #include <kstring.h>
 #include "superblock.h"
 #include "dentry.h"
+#include "InodeCache.h"
 #include "../core/fb.h"
 #include "../core/memory/memory.h"
 #include "../utils/comparison.h"
@@ -689,6 +690,10 @@ Result<SharedPointer<Dentry>> FAT::dir_entry_to_dentry(const DirEntry& dir_entry
                                                        const PathView::Component& name, uint dir_entry_cluster,
                                                        uint dir_entry_index) const
 {
+    const ino_t id = inode_id(dir_entry_cluster, dir_entry_index);
+    if (const SharedPointer<Inode> inode = InodeCache::find(superblock, id))
+        return make_ok<SharedPointer<Dentry>>(new Dentry(inode, parent_dentry, name));
+
     const Inode::Type inode_type = dir_entry.attrs & DIRECTORY ? Inode::Dir : Inode::File;
 
     // Count blocks
@@ -707,10 +712,16 @@ Result<SharedPointer<Dentry>> FAT::dir_entry_to_dentry(const DirEntry& dir_entry
             blocks++;
         } while (curr_cluster < CLUSTER_MIN_EOC);
     }
-    const auto inode = new FAT_Inode(superblock, dir_entry.file_size, inode_type, dir_entry.first_cluster_addr(), 1, 0, 0, 0,
-                               blocks, 0, 0, 0, dir_entry.first_cluster_addr(), dir_entry_cluster, dir_entry_index);
+    const SharedPointer<Inode> inode(new FAT_Inode(superblock, dir_entry.file_size, inode_type, id, 1, 0, 0, 0,
+                               blocks, 0, 0, 0, dir_entry.first_cluster_addr(), dir_entry_cluster, dir_entry_index));
+    TRY(InodeCache::add(inode));
 
-    return make_ok<SharedPointer<Dentry>>(new Dentry(SharedPointer<Inode>(inode), parent_dentry, name));
+    return make_ok<SharedPointer<Dentry>>(new Dentry(inode, parent_dentry, name));
+}
+
+ino_t FAT::inode_id(uint dir_entry_cluster, uint dir_entry_index) const
+{
+    return cluster_byte_offset(dir_entry_cluster) + dir_entry_index * sizeof(DirEntry);
 }
 
 Status FAT::load_fsinfo()
@@ -1104,7 +1115,7 @@ Status FAT::getdents(Inode* inode, void* buffer, size_t max_size, size_t* bytes_
                     if (entry_name.size() > __MLIBC_NAME_MAX)
                         irrecoverable_error("%s: file name '%s' is too long to be supported by mlibc", __PRETTY_FUNCTION__, entry_name.c_str());
                     dirent* dirent = (struct dirent*)buf;
-                    dirent->d_ino = entry->get_inode();
+                    dirent->d_ino = entry_name == "." ? inode->id : inode_id(curr_cluster, dir_entry_id);
                     dirent->d_off = off;
                     dirent->d_reclen = dirent_size;
                     dirent->d_type = entry->is_directory() ? DT_DIR : DT_REG;
@@ -1147,11 +1158,6 @@ char* DirEntry::get_extension() const
         memcpy(extension, file_name.c_str() + dot_pos + 1, file_name_len - dot_pos - 1);
 
     return extension;
-}
-
-uint32_t DirEntry::get_inode() const
-{
-    return first_cluster_addr();
 }
 
 uint FAT_Table::FAT_entry_offset(uint cluster_id, uint table) const

@@ -1,5 +1,6 @@
 #include "VFS.h"
 #include "FAT.h"
+#include "InodeCache.h"
 #include "superblock.h"
 #include <kstring.h>
 
@@ -29,6 +30,7 @@ void VFS::init()
 	display_ready_usb_devices();
 	FS::init();
 
+	InodeCache::init();
 	dentries = new dentry_cache_t();
 	mount_points = new dentry_cache_t();
 	FS** main_fs = FS::fs_list->get(0);
@@ -75,6 +77,7 @@ void VFS::shutdown()
 		printf_info("%u dentries still cached after cleanup", dentries->size());
 	}
 	delete dentries;
+	InodeCache::shutdown();
 }
 
 SharedPointer<Dentry> VFS::touch(const char* pathname, const char* work_dir)
@@ -315,6 +318,9 @@ void VFS::free_unused_dentry_cache_entries()
 		else
 			++it;
 	}
+
+	// Inodes of the freed dentries may not be used anymore
+	InodeCache::free_unused();
 }
 
 Result<SharedPointer<Dentry>> VFS::get_file_parent_dentry(const char* pathname, PathView::Component& file_name,
