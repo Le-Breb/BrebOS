@@ -78,9 +78,9 @@ def load_program(elf_name, comes_from_busybox):
 # )
 
 # libbusybox_path = "./busybox/0_lib/libbusybox.so.1.36.1_unstripped"
-# lib_base = get_txt_ba(# libbusybox_path) + 0x41000000
-# print(f"loading {# libbusybox_path} at 0x{lib_base:x}")
-# gdb.execute(f"add-symbol-file {# libbusybox_path} {hex(lib_base)}", to_string=True)
+# lib_base = get_txt_ba( libbusybox_path) + 0x41000000
+# print(f"loading { libbusybox_path} at 0x{lib_base:x}")
+# gdb.execute(f"add-symbol-file { libbusybox_path} {hex(lib_base)}", to_string=True)
 
 # ldso_path = "./sysroot/usr/lib/ld.so"
 # ldso_base = get_txt_ba(ldso_path) + 0x1e000
