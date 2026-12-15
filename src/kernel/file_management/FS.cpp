@@ -42,6 +42,8 @@ bool FS::enumerate_block_device(BlockDevice* block_device)
 						block_device->get_major(), block_device->get_minor(), partition.lba_first, FAT.err_msg());
 	}
 
+	block_devices->add(block_device);
+
 	return device_used;
 }
 
@@ -76,10 +78,12 @@ Status FS::resize(Inode*, uint)
 }
 
 list<FS*>* FS::fs_list = nullptr;
+list<BlockDevice*>* FS::block_devices = nullptr;
 
 void FS::init()
 {
 	fs_list = new list<FS*>();
+	block_devices = new list<BlockDevice*>();
 
 	for (auto& usb_device : USB::get_mass_storage_devices())
 	{

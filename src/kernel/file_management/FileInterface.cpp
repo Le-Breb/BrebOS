@@ -19,8 +19,8 @@ File::File(int fd, int flags, uint offset, const SharedPointer<Inode>& inode) : 
 
 int File::read(void* buf, uint count)
 {
-    if (inode->type != Inode::File)
-        return -EINVAL; // Not a regular file
+    if (inode->type != Inode::File && inode->type != Inode::BlockDev)
+        return -EINVAL; // Not a regular file nor a block device
     if (offset >= inode->size)
         return 0; // EOF
     count = min(count, inode->size - offset);

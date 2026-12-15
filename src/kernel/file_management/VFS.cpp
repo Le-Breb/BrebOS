@@ -43,10 +43,22 @@ void VFS::init()
 		return;
 	}
 
+	// Mount devFSs
+	string dev_fs_mount_path = "/dev/sdx";
+	for (auto it = FS::block_devices->begin(); it != FS::block_devices->end(); ++it)
+	{
+		dev_fs_mount_path[7] = 'a' + (it - FS::block_devices->begin());
+		mount(PathView::build(dev_fs_mount_path.c_str()).expect(), (*it)->get_inode()->superblock->get_fs());
+	}
+
 	// Mount other File Systems
+	string fs_mount_path = "/mnt/X";
 	if (FS::fs_list->size() > 1)
 		for (auto it = ++FS::fs_list->begin(); it != FS::fs_list->end(); ++it)
-			mount(*it);
+		{
+			fs_mount_path[5] = '0' + (it - FS::fs_list->begin());
+			mount(PathView::build(fs_mount_path.c_str()).expect(), *it);
+		}
 
 	if (!add_to_path("/bin"))
 		printf_error("Failed to add /bin to path");
@@ -129,6 +141,15 @@ SharedPointer<Dentry> VFS::create_dir(const PathView& path, int& err)
 	const SharedPointer<Dentry> new_dentry = std::move(dentry_res).expect();
 	cache_dentry(new_dentry);
 	return new_dentry;
+}
+
+SharedPointer<Dentry> VFS::get_or_create_dir(const PathView& path)
+{
+	if (const SharedPointer<Dentry> dentry = TRY_OR(browse_to(path, get_root_dentry()), nullptr))
+		return dentry->inode->type == Inode::Dir ? dentry : nullptr;
+
+	int err;
+	return create_dir(path, err);
 }
 
 char* VFS::get_absolute_path(const char* path)
@@ -472,7 +493,13 @@ FileInterface* VFS::open_file(const char* pathname, int flags, mode_t mode, int&
 		}
 		else
 			open_file_leave_with_error(-ENOENT) // File not found
-	};
+	}
+
+	dentry = Dentry::follow_mount(dentry);
+
+	// Block devices are read-only: writing to them would corrupt the file system they hold
+	if (dentry->inode->type == Inode::BlockDev && flags & (O_WRONLY | O_RDWR | O_TRUNC))
+		open_file_leave_with_error(-EACCES)
 
 	// Directories can't be opened for writing (this also prevents truncating them)
 	if (dentry->inode->type == Inode::Dir && (flags & O_WRONLY || flags & O_RDWR))
@@ -619,11 +646,6 @@ SharedPointer<Dentry> VFS::get_root_dentry()
 	return find_expect(*dentries, dentry_cache_key{"/", nullptr}, "%s: couldn't find root", __func__);
 }
 
-SharedPointer<Dentry> VFS::get_mnt_dentry()
-{
-	return find_expect(*dentries, dentry_cache_key{"mnt", get_root_dentry().get()}, "%s: couldn't find root", __func__);
-}
-
 /**
  * Prints a byte count in the largest unit that keeps it >= 1, with one decimal place.
  * Stays in integer arithmetic as the kernel's printf has no floating point conversion.
@@ -672,27 +694,24 @@ void VFS::display_ready_usb_devices()
 	}
 }
 
-bool VFS::mount(FS* fs)
+bool VFS::mount(const PathView& mount_path, FS* fs)
 {
-	// Compute mount point
-	char mount_point[] = {'/', 'm', 'n', 't', '/', 'x', '\0'};
-	const char mount_id = '0' + mount_points->size();
-	constexpr auto id_off = 5;
-	mount_point[id_off] = mount_id;
+	const std::optional<PathView> dir_path = mount_path.parent();
+	if (!dir_path)
+		return false;
 
-	if (!browse_to("/mnt").is_ok())
-		if (mkdir("/mnt"))
-			irrecoverable_error("%s: mkdir /mnt failed", __PRETTY_FUNCTION__);
-	if (!browse_to(mount_point).is_ok())
-		if (mkdir(mount_point))
-			irrecoverable_error("%s: mkdir '%s' failed", __PRETTY_FUNCTION__, mount_point);
+	const SharedPointer<Dentry> parent_dentry = get_or_create_dir(dir_path.value());
+	if (!parent_dentry)
+		irrecoverable_error("%s: mkdir '%s' failed", __PRETTY_FUNCTION__, dir_path->data());
+	if (!get_or_create_dir(mount_path))
+		irrecoverable_error("%s: mkdir '%s' failed", __PRETTY_FUNCTION__, mount_path.data());
 
 	// Get and register FS root
-	const auto n = fs->get_root_node();
-	SharedPointer<Dentry> d(new Dentry(n, get_mnt_dentry(), mount_point + id_off));
+	const auto fs_root = fs->get_root_node();
+	SharedPointer<Dentry> d(new Dentry(fs_root, parent_dentry, mount_path.last()));
 
 	// If there's a cached (positive) dentry at that path, update it
-	if (const auto it = dentries->find(dentry_cache_key{mount_point + id_off, get_mnt_dentry().get()});
+	if (const auto it = dentries->find(dentry_cache_key{mount_path.last(), parent_dentry.get()});
 		it != dentries->end() && !(*it)->is_negative())
 		(*it)->mount_at(d);
 	// Otherwise, insert new dentry in cache. cache_dentry replaces a negative dentry at that path, if any, so that the

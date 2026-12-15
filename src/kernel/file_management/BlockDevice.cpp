@@ -12,6 +12,7 @@ BlockDevice::BlockDevice(uint32_t block_size, dev_t dev, uint64_t total_size, ui
 BlockDevice::~BlockDevice()
 {
     delete bdev_fs;
+    FS::block_devices->remove(this);
 }
 
 SharedPointer<Inode> BlockDevice::get_inode() const

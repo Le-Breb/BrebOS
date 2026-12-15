@@ -208,6 +208,7 @@ $(OS_ISO): $(BUILD_DIR)/kernel.elf $(programs) $(BOOTLOADER_BIN) $(BOOTLOADER2_B
 	mmd -i usb_disk.img ::/downloads; \
 	mmd -i usb_disk.img ::/usr; \
 	mmd -i usb_disk.img ::/usr/lib; \
+	mmd -i usb_disk.img ::/dev; \
 	mmd -i usb_disk.img ::/mnt; \
 	mmd -i usb_disk.img ::/mnt/1; \
 	mcopy -i usb_disk.img ./sysroot/usr/lib/ld.so ::/usr/lib; \

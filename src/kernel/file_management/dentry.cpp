@@ -46,7 +46,7 @@ bool Dentry::is_negative() const
 
 void Dentry::mount_at(const SharedPointer<Dentry>& mount_point)
 {
-	if (inode->type != Inode::Dir || mount_point->inode->type != Inode::Dir)
+	if (inode->type != Inode::Dir || (mount_point->inode->type != Inode::Dir && mount_point->inode->type != Inode::BlockDev))
 		irrecoverable_error("Trying to mount from/on a non-directory Inode");
 	if (mount_pointer)
 		irrecoverable_error("Trying to mount on a Dentry that is already a mount point");

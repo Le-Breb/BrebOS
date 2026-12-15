@@ -1,6 +1,8 @@
 #ifndef INCLUDE_LIST_H
 #define INCLUDE_LIST_H
 
+#include <kstddef.h>
+
 template<class E>
 class list {
 
@@ -47,6 +49,18 @@ public:
 		E* operator->() const {return &n->value;}
 
 		Iterator& operator++() { n = n->next; return *this; }
+
+		uint operator-(const Iterator& other) const
+		{
+			uint diff = 0;
+			Iterator cur = other;
+			while (cur != *this)
+			{
+				++cur;
+				diff++;
+			}
+			return diff;
+		};
 
 		bool operator!=(const Iterator& other) const {
 			return n != other.n;

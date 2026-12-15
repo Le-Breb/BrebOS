@@ -94,9 +94,6 @@ private:
 	[[nodiscard]]
 	static SharedPointer<Dentry> get_root_dentry();
 
-	[[nodiscard]]
-	static SharedPointer<Dentry> get_mnt_dentry();
-
 	static void display_ready_usb_devices();
 
 	/**
@@ -104,6 +101,9 @@ private:
 	 * @return the new directory, nullptr on error
 	 */
 	static SharedPointer<Dentry> create_dir(const PathView& path, int& err);
+
+	// Returns the directory at path, created if needed. nullptr on error, or if path is not a directory
+	static SharedPointer<Dentry> get_or_create_dir(const PathView& path);
 public:
 	static void init();
 
@@ -132,10 +132,11 @@ public:
 
 	/**
 	 * Mounts a file system at /mnt/FS_index
+	 * @param mount_path
 	 * @param fs File System to mount
 	 * @return boolean indicating success state
 	 */
-	static bool mount(FS* fs);
+	static bool mount(const PathView& mount_path, FS* fs);
 
 	/**
 	 * Mounts root file system at /

@@ -38,6 +38,7 @@ public:
 	static void init();
 
 	static list<FS*>* fs_list;
+	static list<BlockDevice*>* block_devices;
 
 	// Directory operations and resize are not supported by default
 

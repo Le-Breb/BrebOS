@@ -22,6 +22,7 @@ public:
 
     enum FileType
     {
+        BlockDevice,
         File,
         Pipe,
         TTY
