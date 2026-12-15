@@ -1,5 +1,7 @@
 #include "Memtree.h"
 #include "kstring.h"
+#include <fcntl.h>
+#include <sys/mman.h>
 #include "../../utils/comparison.h"
 #include "../../processes/process.h"
 #include "SlabAllocator.h"
@@ -312,6 +314,26 @@ namespace Memory
             if (!(node->data.page_info.policy & PAGE_USER))
                 return false;
             addr = node->data.end;
+        }
+
+        return true;
+    }
+
+    bool MemTree::can_grant_write(uintptr_t start, uintptr_t end) const
+    {
+        uintptr_t addr = start;
+        while (addr < end)
+        {
+            const Node* node = get_addr_node(addr);
+            if (!node)
+                node = get_next_node(addr);
+            if (!node || node->data.start >= end)
+                return true;
+            const allocation& alloc = node->data;
+            if (alloc.page_info.flags & MAP_SHARED && alloc.underlying_file &&
+                (alloc.underlying_file->file->flags & (O_RDONLY | O_WRONLY | O_RDWR)) != O_RDWR)
+                return false;
+            addr = alloc.end;
         }
 
         return true;

@@ -106,6 +106,13 @@ namespace Memory
         [[nodiscard]] uint get_total_size() const;
         [[nodiscard]] Optional<allocation> get_addr_alloc(uintptr_t addr) const;
         /**
+         * Checks that write permission can be granted to a range: shared file mappings need a fd open for writing
+         * @param start range start
+         * @param end range end
+         * @return false if the range covers a shared mapping of a file that is not open for writing, else true
+         */
+        [[nodiscard]] bool can_grant_write(uintptr_t start, uintptr_t end) const;
+        /**
          * Sets or removes write permission in the policy of allocations within [start, end), splitting allocations
          * that cross range bounds. File mappings rely on it to check permission upon page faults, and policies are
          * reused when growing or reusing allocations, so they must match the actual permission of their pages

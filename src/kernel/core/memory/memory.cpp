@@ -399,6 +399,8 @@ namespace Memory
 
         // For now the only flag that can be affected by mprotect is write
         const bool write = prot & PROT_WRITE;
+        if (write && !process->memtree.can_grant_write(PAGE_ADDR(first_page), PAGE_ADDR(first_page + num_pages)))
+            return -EACCES;
 
         // Keep memtree policies in sync with the actual permission. File mappings rely on it upon page faults
         process->memtree.set_write_permission(PAGE_ADDR(first_page), PAGE_ADDR(first_page + num_pages), write);
