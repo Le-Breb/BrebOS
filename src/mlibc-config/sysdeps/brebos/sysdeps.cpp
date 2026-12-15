@@ -540,10 +540,7 @@ int SysdepImpl<Mkdir>::operator()(const char *path, mode_t mode) {
         mlibc::panicLogger() << "mkdir called with mode != O777, this is not supported yet\n" << frg::endlog;
 
 
-    if (sc_int_result<int>(do_syscall(SyscallNumber::MKDIR, path)))
-        return 0;
-
-    return EIO;
+    return sc_error(do_syscall(SyscallNumber::MKDIR, path));
 }
 
 int SysdepImpl<Mkdirat>::operator()(int dirfd, const char *path, mode_t mode) {

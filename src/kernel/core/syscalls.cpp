@@ -210,7 +210,7 @@ Syscall::SyscallResult Syscall::wget(const cpu_state_t* cpu_state)
 Syscall::SyscallResult Syscall::mkdir(cpu_state_t* cpu_state)
 {
     const char* path = (const char*)cpu_state->ebx;
-    cpu_state->eax = (uint)(VFS::mkdir(path) ? 1 : 0);
+    cpu_state->eax = (uint)VFS::mkdir(path);
 
     return SyscallResult::ReturnToUser;
 }

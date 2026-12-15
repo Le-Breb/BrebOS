@@ -91,34 +91,44 @@ SharedPointer<Dentry> VFS::touch(const char* pathname, const char* work_dir)
 	return dentry;
 }
 
-bool VFS::mkdir(const char* pathname)
+int VFS::mkdir(const char* pathname)
 {
-	const PathView path(TRY_OR_RETURN(PathView::build(pathname), false));
+	const PathView path(TRY_OR_RETURN(PathView::build(pathname), -EINVAL));
+	int err = 0;
+	create_dir(path, err);
+	return err;
+}
 
+SharedPointer<Dentry> VFS::create_dir(const PathView& path, int& err)
+{
+#define create_dir_leave_with_error(e) {err = e; return nullptr;}
 	if (!path.is_absolute())
-		return false;
+		create_dir_leave_with_error(-EINVAL)
 
-	// No parent for paths without components, e.g. "/"
+	// No parent for paths without components, i.e. "/"
 	const std::optional<PathView> parent = path.parent();
 	if (!parent)
-		return false;
+		create_dir_leave_with_error(-EEXIST)
 
 	// ~cd parent
-	SharedPointer<Dentry> dentry = TRY_OR_RETURN(browse_to(*parent, get_root_dentry()), false);
-	// Couldn't browse up to parent directory, abort
+	SharedPointer<Dentry> dentry = TRY_OR(browse_to(*parent, get_root_dentry()), nullptr);
+	if (!dentry)
+		create_dir_leave_with_error(-ENOENT)
 	if (dentry->inode->type != Inode::Dir)
-	{
-		printf_error("%s no such/not a directory", pathname);
-		return false;
-	}
+		create_dir_leave_with_error(-ENOTDIR)
 
-	auto dentry_res = dentry->inode->superblock->get_fs()->mkdir(dentry, path.last());
+	// Looked up without its trailing slashes, so that "file/" is found too
+	const PathView::Component name = path.last();
+	if (browse_to(PathView(name.ptr, name.len), dentry).is_ok())
+		create_dir_leave_with_error(-EEXIST)
+
+	auto dentry_res = dentry->inode->superblock->get_fs()->mkdir(dentry, name);
 	if (!dentry_res.warn_is_ok())
-		return false;
-    
-	if (const SharedPointer<Dentry> new_dentry = std::move(dentry_res).expect())
-		cache_dentry(new_dentry);
-	return true;
+		create_dir_leave_with_error(-EIO)
+
+	const SharedPointer<Dentry> new_dentry = std::move(dentry_res).expect();
+	cache_dentry(new_dentry);
+	return new_dentry;
 }
 
 char* VFS::get_absolute_path(const char* path)
@@ -671,10 +681,10 @@ bool VFS::mount(FS* fs)
 	mount_point[id_off] = mount_id;
 
 	if (!browse_to("/mnt").is_ok())
-		if (!mkdir("/mnt"))
+		if (mkdir("/mnt"))
 			irrecoverable_error("%s: mkdir /mnt failed", __PRETTY_FUNCTION__);
 	if (!browse_to(mount_point).is_ok())
-		if (!mkdir(mount_point))
+		if (mkdir(mount_point))
 			irrecoverable_error("%s: mkdir '%s' failed", __PRETTY_FUNCTION__, mount_point);
 
 	// Get and register FS root

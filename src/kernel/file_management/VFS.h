@@ -98,6 +98,12 @@ private:
 	static SharedPointer<Dentry> get_mnt_dentry();
 
 	static void display_ready_usb_devices();
+
+	/**
+	 * @param err set to -errno on error, left untouched otherwise
+	 * @return the new directory, nullptr on error
+	 */
+	static SharedPointer<Dentry> create_dir(const PathView& path, int& err);
 public:
 	static void init();
 
@@ -108,7 +114,12 @@ public:
 	 */
 	static SharedPointer<Dentry> touch(const char* pathname, const char* work_dir);
 
-	static bool mkdir(const char* pathname);
+	/**
+	 * Creates a directory
+	 * @param pathname absolute path of the directory
+	 * @return 0 on success, -errno on error (-EEXIST if anything already exists at that path)
+	 */
+	static int mkdir(const char* pathname);
 
 	static char* get_absolute_path(const char* path);
 
