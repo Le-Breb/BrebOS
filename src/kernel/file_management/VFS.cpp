@@ -711,15 +711,19 @@ bool VFS::mount(const PathView& mount_path, FS* fs)
 	SharedPointer<Dentry> d(new Dentry(fs_root, parent_dentry, mount_path.last()));
 
 	// If there's a cached (positive) dentry at that path, update it
-	if (const auto it = dentries->find(dentry_cache_key{mount_path.last(), parent_dentry.get()});
-		it != dentries->end() && !(*it)->is_negative())
-		(*it)->mount_at(d);
-	// Otherwise, insert new dentry in cache. cache_dentry replaces a negative dentry at that path, if any, so that the
-	// cached dentry is d, which mount_points keeps alive
-	else if (!cache_dentry(d))
-		return false;
+	SharedPointer<Dentry> cached = get_cached_dentry(parent_dentry, mount_path.last());
+	if (cached && !cached->is_negative())
+		cached->mount_at(d);
+	// Otherwise, insert new dentry in cache. cache_dentry replaces a negative dentry at that path, if any
+	else
+	{
+		if (!cache_dentry(d))
+			return false;
+		cached = d;
+	}
 
-	if (!mount_points->emplace(d).is_ok())
+	// Keep the cached dentry alive: evicting it would lose the mount. If it is not d, it owns d through mount_pointer
+	if (!mount_points->emplace(cached).is_ok())
 		irrecoverable_error("%s: cannot mount as mount_points is full! (%u elements)", __PRETTY_FUNCTION__, mount_points->size());
 
 	return true;
