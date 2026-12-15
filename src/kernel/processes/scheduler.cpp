@@ -269,8 +269,9 @@ void Scheduler::schedule()
             running_process = MAX_PROCESSES; // Indicate that no process is running
 
             __asm__ volatile("mov %0, %%esp" : : "r"(idle_stack_top));
-            __asm__ volatile("sti"); // Make sure interrupts are enabled
-            __asm__ volatile("hlt"); // Halt
+            // Halt with interrupts enabled. Halt again if we get back here: spurious interrupts simply return, whereas
+            // any other one ends up calling schedule
+            __asm__ volatile("1: sti; hlt; jmp 1b");
         }
 
         irrecoverable_error("%s: unreachable called has been reached!", __PRETTY_FUNCTION__);
