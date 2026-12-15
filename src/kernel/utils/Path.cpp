@@ -127,6 +127,18 @@ bool PathView::Component::operator==(const string& other) const
     return other.size() == len && memcmp(ptr, other.data(), len) == 0;
 }
 
+bool PathView::Component::equals_ignore_case(const Component& other) const
+{
+    if (len != other.len)
+        return false;
+
+    for (size_t i = 0; i < len; i++)
+        if (ascii_to_lower(ptr[i]) != ascii_to_lower(other.ptr[i]))
+            return false;
+
+    return true;
+}
+
 bool PathView::is_absolute() const
 {
     return len > 0 && str[0] == '/';

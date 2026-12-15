@@ -376,6 +376,9 @@ public:
 	~FAT() override;
 
 	[[nodiscard]]
+	bool is_case_insensitive() const override { return true; }
+
+	[[nodiscard]]
 	SharedPointer<Inode> get_root_node() override;
 
 	Status write_buf_to_file(Inode* inode, const void* buf, uint length, uint offset) override;

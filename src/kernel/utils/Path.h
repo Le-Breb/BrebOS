@@ -56,6 +56,11 @@ public:
     Iterator end() const;
 };
 
+constexpr char ascii_to_lower(char c)
+{
+    return c >= 'A' && c <= 'Z' ? (char)(c + ('a' - 'A')) : c;
+}
+
 class PathView
 {
     const char* str; // underlying string, NOT OWNED
@@ -70,6 +75,8 @@ public:
 
         [[nodiscard]] bool operator==(const char* other) const;
         [[nodiscard]] bool operator==(const string& other) const;
+        // Only ignores the case of ASCII letters
+        [[nodiscard]] bool equals_ignore_case(const Component& other) const;
     };
 
     class Iterator

@@ -39,9 +39,11 @@ private:
 	{
 		using is_transparent = void;
 
-		bool operator()(const SharedPointer<Dentry>& a, const SharedPointer<Dentry>& b) const {return !strcmp(a->name, b->name) && a->parent.get() == b->parent.get();}
-		bool operator()(const dentry_cache_key& a, const SharedPointer<Dentry>& b)  const {return a.name == b->name && a.parent == b->parent.get();}
-		bool operator()(const SharedPointer<Dentry>& a, const dentry_cache_key& b)  const {return b.name == a->name && a->parent.get() == b.parent;}
+		// Names are compared as the parent's FS does
+		bool operator()(const dentry_cache_key& a, const dentry_cache_key& b) const;
+		bool operator()(const SharedPointer<Dentry>& a, const SharedPointer<Dentry>& b) const {return (*this)(dentry_cache_key(a->name, a->parent.get()), dentry_cache_key(b->name, b->parent.get()));}
+		bool operator()(const dentry_cache_key& a, const SharedPointer<Dentry>& b)  const {return (*this)(a, dentry_cache_key(b->name, b->parent.get()));}
+		bool operator()(const SharedPointer<Dentry>& a, const dentry_cache_key& b)  const {return (*this)(b, a);}
 	};
 	struct dentry_hash
 	{
@@ -49,14 +51,15 @@ private:
 
 		uint32_t operator()(const dentry_cache_key& key) const noexcept
 		{
-			// Same bytes as fnv_32a_str(val->name) below: FNV-1a is identical over a buffer or a C string
-			return fnv_32a_buf((void*)&key.parent, sizeof(key.parent),
-			                   fnv_32a_buf((void*)key.name.ptr, key.name.len, FNV1A_32_INIT));
+			// Always ignores case, so that names equal for a case insensitive FS have the same hash
+			Fnv32_t hash = FNV1A_32_INIT;
+			for (size_t i = 0; i < key.name.len; i++)
+				hash = (hash ^ (uint8_t)ascii_to_lower(key.name.ptr[i])) * FNV_32_PRIME;
+			return fnv_32a_buf(&key.parent, sizeof(key.parent), hash);
 		}
 		uint32_t operator()(const SharedPointer<Dentry>& val) const noexcept
 		{
-			const uintptr_t parent_addr = reinterpret_cast<uintptr_t>(val->parent.get());
-			return fnv_32a_buf(&parent_addr, sizeof(parent_addr), fnv_32a_str(val->name, FNV1A_32_INIT));
+			return (*this)(dentry_cache_key(val->name, val->parent.get()));
 		}
 	};
 

@@ -657,7 +657,9 @@ Result<uint> FAT::get_child_dir_entry(const SharedPointer<Dentry>& parent_dentry
             }
             else
             {
-                if ((prev_is_lfn && name == lfn) || name == entries[entry_id].get_name())
+                const string short_name = entries[entry_id].get_name();
+                if ((prev_is_lfn && name.equals_ignore_case({lfn, strlen(lfn)})) ||
+                    name.equals_ignore_case({short_name.c_str(), short_name.size()}))
                 {
                     dir_entry = entries[entry_id];
                     entry_cluster = curr_cluster;
@@ -807,28 +809,6 @@ static Status check_short_name(const PathView::Component& name)
     return Status::success();
 }
 
-/**
- * FAT short names are case insensitive
- * @param lowercase_name name as returned by DirEntry::get_name(), which lowercases it
- * @param name name as passed to FAT::get_child_dentry, FAT::touch or FAT::mkdir
- */
-static bool same_short_name(const string& lowercase_name, const PathView::Component& name)
-{
-    if (lowercase_name.size() != name.len)
-        return false;
-
-    for (size_t i = 0; i < name.len; i++)
-    {
-        char c = name.ptr[i];
-        if (c >= 'A' && c <= 'Z')
-            c += 'a' - 'A';
-        if (c != lowercase_name.data()[i])
-            return false;
-    }
-
-    return true;
-}
-
 Result<SharedPointer<Dentry>> FAT::touch(SharedPointer<Dentry>& parent_dentry, const PathView::Component& entry_name)
 {
     upper_pathview_component(entry_name);
@@ -853,7 +833,8 @@ Result<SharedPointer<Dentry>> FAT::touch(SharedPointer<Dentry>& parent_dentry, c
             if (entry.is_LFN() || entry.is_unused())
                 continue;
 
-            if (same_short_name(entry.get_name(), entry_name))
+            const string short_name = entry.get_name();
+            if (entry_name.equals_ignore_case({short_name.c_str(), short_name.size()}))
             {
                 // check_short_name ensured entry_name is at most SHORT_NAME_MAX_LEN chars
                 char cname[SHORT_NAME_MAX_LEN + 1];
@@ -888,6 +869,11 @@ Result<SharedPointer<Dentry>> FAT::mkdir(SharedPointer<Dentry>& parent_dentry, c
     const FAT_Inode* fat_parent_inode = finode(parent_dentry->inode.get());
 
     const uint parent_cluster = fat_parent_inode->first_cluster;
+
+    DirEntry existing(nullptr, 0, 0, 0);
+    uint existing_cluster;
+    if (TRY(get_child_dir_entry(parent_dentry, entry_name, existing, existing_cluster)) != ENTRY_NOT_FOUND)
+        return MAKE_ERR("'%s' already exists", entry_name_upper.ptr);
 
     // Reach the last cluster of the parent's chain
     uint current_cluster = parent_cluster;

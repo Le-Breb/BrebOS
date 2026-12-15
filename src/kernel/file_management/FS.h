@@ -40,6 +40,10 @@ public:
 	static list<FS*>* fs_list;
 	static list<BlockDevice*>* block_devices;
 
+	// Whether names differing only by the case of ASCII letters designate the same file
+	[[nodiscard]]
+	virtual bool is_case_insensitive() const { return false; }
+
 	// Directory operations and resize are not supported by default
 
 	virtual SharedPointer<Dentry> get_child_dentry(SharedPointer<Dentry>& parent_dentry, const PathView::Component& entry_name);

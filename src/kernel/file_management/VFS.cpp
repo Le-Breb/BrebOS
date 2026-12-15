@@ -22,6 +22,16 @@ VFS::dentry_cache_t* VFS::mount_points = nullptr;
 SharedPointer<FileInterface> VFS::file_descriptors[MAX_FD] = {};
 int VFS::lowest_free_fd = 0;
 
+bool VFS::cached_dentry_equality::operator()(const dentry_cache_key& a, const dentry_cache_key& b) const
+{
+	if (a.parent != b.parent || a.name.len != b.name.len)
+		return false;
+
+	const Superblock* superblock = a.parent ? a.parent->inode->superblock : nullptr; // No parent: root
+	return superblock && superblock->get_fs()->is_case_insensitive() ?
+		a.name.equals_ignore_case(b.name) : !memcmp(a.name.ptr, b.name.ptr, a.name.len);
+}
+
 void VFS::init()
 {
 	ATA::init();
