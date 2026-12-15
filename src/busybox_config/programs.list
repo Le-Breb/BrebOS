@@ -21,3 +21,5 @@ wc
 yes
 grep
 cmp
+head
+tail
