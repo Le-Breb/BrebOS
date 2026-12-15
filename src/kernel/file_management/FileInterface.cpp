@@ -42,7 +42,7 @@ int File::lseek(int offset, int whence)
 
     // Compute the new offset based on whence
     int ref = whence == SEEK_SET ? 0 :
-        whence == SEEK_CUR ? offset : inode->size;
+        whence == SEEK_CUR ? this->offset : inode->size;
     int new_offset = ref + offset;
 
     // Check if the new offset is valid
