@@ -16,6 +16,16 @@
 
 #define ALIGN_UP(x, align) (((x) + (align) - 1) & ~((align) - 1))
 
+#define upper_pathview_component(pathview_component)                                   \
+    string pathview_component##_string_upper(entry_name.len, '\0');               \
+    for (size_t i = 0; i < entry_name.len; ++i)                                        \
+    {                                                                                  \
+        const char c = entry_name.ptr[i];                                              \
+        pathview_component##_string_upper[i] = (c >= 'a' && c <= 'z') ? c - 'a' + 'A' : c; \
+    }                                                                                  \
+    const PathView::Component pathview_component##_upper(                              \
+        pathview_component##_string_upper.c_str(), entry_name.len)
+
 // Every inode a FAT instance handles has been created by it, so downcasting is safe
 static FAT_Inode* finode(Inode* inode)
 {
@@ -810,7 +820,8 @@ static bool same_short_name(const string& lowercase_name, const PathView::Compon
 
 Result<SharedPointer<Dentry>> FAT::touch(SharedPointer<Dentry>& parent_dentry, const PathView::Component& entry_name)
 {
-    TRY(check_short_name(entry_name));
+    upper_pathview_component(entry_name);
+    TRY(check_short_name(entry_name_upper));
 
     const FAT_Inode* fat_parent_inode = finode(parent_dentry->inode.get());
 
@@ -835,8 +846,8 @@ Result<SharedPointer<Dentry>> FAT::touch(SharedPointer<Dentry>& parent_dentry, c
             {
                 // check_short_name ensured entry_name is at most SHORT_NAME_MAX_LEN chars
                 char cname[SHORT_NAME_MAX_LEN + 1];
-                memcpy(cname, entry_name.ptr, entry_name.len);
-                cname[entry_name.len] = '\0';
+                memcpy(cname, entry_name_upper.ptr, entry_name_upper.len);
+                cname[entry_name_upper.len] = '\0';
                 return MAKE_ERR("'%s' already exists", cname);
             }
         }
@@ -852,7 +863,7 @@ Result<SharedPointer<Dentry>> FAT::touch(SharedPointer<Dentry>& parent_dentry, c
 
     // Write file entry
     DirEntry* entries = TRY(get_dir_entries(curr_cluster));
-    new (&entries[dir_entry_id]) DirEntry(entry_name, 0, 0, 0);
+    new (&entries[dir_entry_id]) DirEntry(entry_name_upper, 0, 0, 0);
     cached_data.mark_dev_dirty(cluster_byte_offset(curr_cluster) + dir_entry_id * sizeof(DirEntry), sizeof(DirEntry));
 
     return dir_entry_to_dentry(entries[dir_entry_id], parent_dentry, entry_name, curr_cluster, dir_entry_id);
@@ -860,7 +871,8 @@ Result<SharedPointer<Dentry>> FAT::touch(SharedPointer<Dentry>& parent_dentry, c
 
 Result<SharedPointer<Dentry>> FAT::mkdir(SharedPointer<Dentry>& parent_dentry, const PathView::Component& entry_name)
 {
-    TRY(check_short_name(entry_name));
+    upper_pathview_component(entry_name);
+    TRY(check_short_name(entry_name_upper));
 
     const FAT_Inode* fat_parent_inode = finode(parent_dentry->inode.get());
 
@@ -890,7 +902,7 @@ Result<SharedPointer<Dentry>> FAT::mkdir(SharedPointer<Dentry>& parent_dentry, c
 
     // Write new entry
     DirEntry* entries = TRY(get_dir_entries(current_cluster));
-    new (&entries[dir_entry_id]) DirEntry(entry_name, DIRECTORY, dir_content_cluster, 0);
+    new (&entries[dir_entry_id]) DirEntry(entry_name_upper, DIRECTORY, dir_content_cluster, 0);
     cached_data.mark_dev_dirty(cluster_byte_offset(current_cluster) + dir_entry_id * sizeof(DirEntry), sizeof(DirEntry));
     const DirEntry new_entry = entries[dir_entry_id];
 
