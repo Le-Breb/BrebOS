@@ -23,3 +23,5 @@ grep
 cmp
 head
 tail
+tree
+stat
