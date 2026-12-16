@@ -16,6 +16,8 @@ class Syscall
 	 * Returns current process' PID  */
 	static SyscallResult get_pid(Process* p);
 
+	static SyscallResult sysconf(Process* p);
+
 	/**
 	 * Prints a formatted string
 	 * @param cpu_state CPU state. EBX format string, ECX = pointer to printf arguments (on user stack)

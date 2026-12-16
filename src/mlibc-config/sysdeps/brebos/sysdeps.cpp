@@ -670,8 +670,7 @@ void SysdepImpl<Sync>::operator()() {
 }
 
 int SysdepImpl<Sysconf>::operator()(int num, long *ret) {
-    (void)num; (void)ret;
-    STUB();
+    return sc_error(do_syscall(SyscallNumber::SYSCONF, num, ret));
 }
 
 int SysdepImpl<Tcdrain>::operator()(int fd) {

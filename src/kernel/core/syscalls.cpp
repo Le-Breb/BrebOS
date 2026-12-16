@@ -25,6 +25,13 @@ Syscall::SyscallResult Syscall::get_pid(Process* p)
     return SyscallResult::ReturnToUser;
 }
 
+Syscall::SyscallResult Syscall::sysconf(Process* p)
+{
+    // Stub: -EINVAL makes mlibc fall back to its own values
+    p->cpu_state.eax = -EINVAL;
+    return SyscallResult::ReturnToUser;
+}
+
 Syscall::SyscallResult Syscall::terminate_process(Process* p, int ret_val)
 {
     p->terminate_with_value(ret_val);
@@ -83,6 +90,8 @@ void Syscall::dispatcher(const cpu_state_t* cpu_state, const stack_state_t* stac
                 return mkdir(&p->cpu_state);
             case SyscallNumber::TOUCH:
                 return touch(p);
+            case SyscallNumber::SYSCONF:
+                return sysconf(p);
             case SyscallNumber::CLEAR_SCREEN:
                 FB::clear_screen();
                 return SyscallResult::ReturnToUser;

@@ -12,7 +12,7 @@ namespace SyscallNumber
     constexpr int SLEEP                  = 7;
     constexpr int MKDIR                  = 10;
     constexpr int TOUCH                  = 11;
-
+    constexpr int SYSCONF                = 12;
     constexpr int CLEAR_SCREEN           = 13;
     constexpr int WAIT_PID               = 14;
     constexpr int WGET                   = 15;
