@@ -65,13 +65,6 @@ namespace Memory
          * @param process process the node belongs to
          */
         void unmap_node(Node* node, const Process* process);
-        /**
-         * Checks that a range only covers allocations that user code is allowed to access
-         * @param start range start
-         * @param end range end
-         * @return false if an allocation within the range is not user accessible (e.g. syscall stack), else true
-         */
-        bool is_range_user_accessible(uintptr_t start, uintptr_t end) const;
     public:
         enum class FreeState
         {
@@ -106,6 +99,13 @@ namespace Memory
         [[nodiscard]] uint get_total_size() const;
         [[nodiscard]] Optional<allocation> get_addr_alloc(uintptr_t addr) const;
         /**
+         * Checks that a range only covers allocations that user code is allowed to access
+         * @param start range start
+         * @param end range end
+         * @return false if an allocation within the range is not user accessible (e.g. syscall stack), else true
+         */
+        [[nodiscard]] bool is_range_user_accessible(uintptr_t start, uintptr_t end) const;
+        /**
          * Checks that write permission can be granted to a range: shared file mappings need a fd open for writing
          * @param start range start
          * @param end range end
@@ -123,13 +123,11 @@ namespace Memory
         void set_write_permission(uintptr_t start, uintptr_t end, bool write);
         /**
          * Removes every allocation within [start, end) and clears the PTEs of their pages, splitting allocations that
-         * cross range bounds. Nothing is modified and false is returned if the range covers memory that is not user
-         * accessible
+         * cross range bounds. Range may cover no allocation at all
          * @param start range start, page aligned
          * @param end range end, page aligned
          * @param process process the allocations belong to
-         * @return false if the range was refused, else true. Range may cover no allocation at all
          */
-        [[nodiscard]] bool unmap(uintptr_t start, uintptr_t end, const Process* process);
+        void unmap(uintptr_t start, uintptr_t end, const Process* process);
     };
 }

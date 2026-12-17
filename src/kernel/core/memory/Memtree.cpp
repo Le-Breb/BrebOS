@@ -389,15 +389,10 @@ namespace Memory
         busy = false;
     }
 
-    bool MemTree::unmap(uintptr_t start, uintptr_t end, const Process* process)
+    void MemTree::unmap(uintptr_t start, uintptr_t end, const Process* process)
     {
         if (busy) [[unlikely]]
             irrecoverable_error("reentrency detected");
-
-        // Check before modifying anything, so that a refusal leaves the tree untouched
-        if (!is_range_user_accessible(start, end))
-            return false;
-
         busy = 1;
 
         uintptr_t addr = start;
@@ -435,6 +430,5 @@ namespace Memory
         ensure_validity();
 #endif
         busy = false;
-        return true;
     }
 }

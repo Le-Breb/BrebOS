@@ -378,7 +378,7 @@ namespace Memory
     int mprotect(void* addr, size_t len, int prot, Process* process)
     {
         const auto uaddr = (Elf32_Addr)addr;
-        if (!IS_PAGE_ALIGNED(uaddr))
+        if (!IS_PAGE_ALIGNED(uaddr) || len > PAGE_ALIGN(-1U) - uaddr) // Second check prevents overflows
             return -EINVAL;
 
         constexpr int supported_flags = PROT_READ | PROT_WRITE | PROT_EXEC;
@@ -439,13 +439,12 @@ namespace Memory
     int munmap(void* addr, size_t len, Process* process)
     {
         const auto uaddr = reinterpret_cast<uintptr_t>(addr);
-        if (!IS_PAGE_ALIGNED(uaddr) || !len || uaddr >= KERNEL_VIRTUAL_BASE || len > KERNEL_VIRTUAL_BASE - uaddr)
+        if (!IS_PAGE_ALIGNED(uaddr) || !len || len > PAGE_ALIGN(-1U) - uaddr) // Last check prevents overflows
             return -EINVAL;
 
         const uint first_page = ADDR_PAGE(uaddr);
         const uint num_pages = ADDR_PAGE(len + PAGE_SIZE - 1);
-        if (!process->memtree.unmap(PAGE_ADDR(first_page), PAGE_ADDR(first_page + num_pages), process))
-            return -EINVAL;
+        process->memtree.unmap(PAGE_ADDR(first_page), PAGE_ADDR(first_page + num_pages), process);
 
         process->lowest_free_pe = min(process->lowest_free_pe, first_page);
 

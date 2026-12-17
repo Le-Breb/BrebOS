@@ -94,15 +94,18 @@ namespace Memory
 	 */
 	Optional<uint> phys_to_virt_addr(uint phys_addr);
 
+	/**
+	 * Changes the protection of a range. Does not check whether userland may alter it, this is up to the syscall handler
+	 */
 	int mprotect(void* addr, size_t len, int prot, Process* process);
 
 	/**
 	 * Unmaps every page of a range. Unmapping a range containing no mapping is not an error.
+	 * Does not check whether userland may alter the range, this is up to the syscall handler
 	 * @param addr range start, must be page aligned
 	 * @param len range size, rounded up to a multiple of PAGE_SIZE. Must not be 0
 	 * @param process process in which to unmap
-	 * @return 0 on success, -EINVAL if arguments are invalid, if the range is not entirely in user space, or if it covers
-	 * memory that is not user accessible (e.g. syscall stack)
+	 * @return 0 on success, -EINVAL if arguments are invalid
 	 */
 	int munmap(void* addr, size_t len, Process* process);
 

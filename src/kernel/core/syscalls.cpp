@@ -494,13 +494,21 @@ Syscall::SyscallResult Syscall::mmap(Process* p)
     return SyscallResult::ReturnToUser;
 }
 
+/** Checks whether userland is allowed to alter the mappings of a range: lower half, and no kernel mapping in it */
+static bool is_user_range(const Process* p, const void* addr, size_t len)
+{
+	const auto uaddr = reinterpret_cast<uintptr_t>(addr);
+	return uaddr < KERNEL_VIRTUAL_BASE && len <= KERNEL_VIRTUAL_BASE - uaddr &&
+		p->memtree.is_range_user_accessible(uaddr, uaddr + len);
+}
+
 Syscall::SyscallResult Syscall::mprotect(Process* p)
 {
 	void* addr = (void*)p->cpu_state.ebx;
 	size_t len = p->cpu_state.ecx;
 	int prot = (int)p->cpu_state.edx;
 
-	p->cpu_state.eax = Memory::mprotect(addr, len, prot, p);
+	p->cpu_state.eax = is_user_range(p, addr, len) ? Memory::mprotect(addr, len, prot, p) : -EACCES;
     return SyscallResult::ReturnToUser;
 }
 
@@ -509,7 +517,7 @@ Syscall::SyscallResult Syscall::munmap(Process* p)
 	void* addr = (void*)p->cpu_state.ebx;
 	size_t len = p->cpu_state.ecx;
 
-	p->cpu_state.eax = Memory::munmap(addr, len, p);
+	p->cpu_state.eax = is_user_range(p, addr, len) ? Memory::munmap(addr, len, p) : -EINVAL;
     return SyscallResult::ReturnToUser;
 }
 
