@@ -65,7 +65,6 @@ private:
     {
         ELF* elf;
         Elf32_Addr runtime_load_address;
-        void* data;
     };
 
     Process* current_process;
@@ -96,14 +95,12 @@ private:
 
     /**
      * Load ELF file code and data into a process' address space and maps it
-     * @param file ELF to load
+     * @param dentry ELF to load
      * @param expected_type expected ELF type
      * @param proc process being loaded
      * @return Loaded ELF, nullptr on error
      */
-    ELF* load_elf(const SharedPointer<Dentry>& file, ELF_type expected_type, Process* proc);
-
-    ELF* load_elf(void* buf, ELF_type expected_type, Process* proc);
+    ELF* load_elf(const SharedPointer<Dentry>& dentry, ELF_type expected_type, Process* proc);
 
     /**
      * Maps the segments of an ELF into the process' virtual address space
@@ -111,8 +108,9 @@ private:
      * @param load_elf ELF to map
      * @param runtime_load_address runtime load address of the lib
      * @param proc process being loaded
+     * @param proc_elf_fd fd of ELF in the process being loaded
      */
-    void map_elf(const ELF* load_elf, Elf32_Addr runtime_load_address, Process* proc);
+    void map_elf(const ELF* load_elf, Elf32_Addr runtime_load_address, Process* proc, int proc_elf_fd);
 
     /**
      * Create a process to run an ELF executable
@@ -139,8 +137,6 @@ private:
      * @param proc process being loaded
      */
     void finalize_process_setup(int argc, const char** argv, const char** envp, Process* proc);
-
-    void load_elf_code(const ELF* elf, uint load_address, uint runtime_load_address);
 
     static void allocate_stacks(Process* proc);
 

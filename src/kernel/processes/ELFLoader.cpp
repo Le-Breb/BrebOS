@@ -20,11 +20,8 @@ ELFLoader::ELFLoader(): current_process(Scheduler::get_running_process()), elf_d
 ELFLoader::~ELFLoader()
 {
     // Free stuff not transferred to process
-    for (const auto& dep : *elf_dep_list)
-    {
-        delete (char*)dep.data;
-        delete dep.elf;
-    }
+    for (const auto& [elf, _] : *elf_dep_list)
+        delete elf;
     delete elf_dep_list;
     delete address_space_bridge;
 
@@ -63,7 +60,7 @@ bool ELFLoader::dynamic_loading(const ELF* elf, Process* proc)
     return true;
 }
 
-void ELFLoader::map_elf(const ELF* load_elf, Elf32_Addr runtime_load_address, Process* proc)
+void ELFLoader::map_elf(const ELF* load_elf, Elf32_Addr runtime_load_address, Process* proc, int proc_elf_fd)
 {
     for (int k = 0; k < load_elf->global_hdr.e_phnum; ++k)
     {
@@ -71,45 +68,41 @@ void ELFLoader::map_elf(const ELF* load_elf, Elf32_Addr runtime_load_address, Pr
         if (h->p_type != PT_LOAD)
             continue;
 
-        const Elf32_Addr runtime_address = runtime_load_address + h->p_vaddr;
-        void* alloc_hint = reinterpret_cast<void*>(runtime_address & ~(PAGE_SIZE - 1));
-        const uint alloc_num_pages = ADDR_PAGE(h->p_memsz + (h->p_vaddr & (PAGE_SIZE - 1)) + PAGE_SIZE - 1);
+        const int prot = (h->p_flags & PF_W ? PROT_WRITE : 0) | PROT_READ;
+        const Elf32_Addr start = runtime_load_address + h->p_vaddr;
+        const Elf32_Addr file_end = start + h->p_filesz;
+        const Elf32_Addr mem_end = PAGE_ALIGN(start + h->p_memsz + PAGE_SIZE - 1);
+        const bool has_bss = h->p_memsz > h->p_filesz;
 
-        // Allocate
-        const bool write = h->p_flags & PF_W;
-        const uint prot = (write ? PROT_WRITE : 0) | PROT_READ;
-        int err;
-        auto load_addr = (Elf32_Addr)
-        Memory::mmap(alloc_hint, alloc_num_pages * PAGE_SIZE, prot, MAP_ANON | MAP_PRIVATE | MAP_FIXED, 0, 0, err, proc, false, true);
-        if (!load_addr)
-            irrecoverable_error("%s: mmap failed", __func__);
-    }
-    num_pages += load_elf->num_pages();
-}
+        const auto map = [&](Elf32_Addr from, Elf32_Addr to, int flags, int fd, off_t offset, bool lazy_zero)
+        {
+            [[maybe_unused]] int err;
+            if (from != to && !Memory::mmap((void*)from, to - from, prot, flags | MAP_PRIVATE | MAP_FIXED, fd, offset,
+                                           err, proc, lazy_zero, true))
+                irrecoverable_error("map_elf: mmap failed");
+        };
 
-void ELFLoader::load_elf_code(const ELF* elf, uint load_address, uint runtime_load_address)
-{
-    // Copy lib code in allocated space
-    for (int k = 0; k < elf->global_hdr.e_phnum; ++k)
-    {
-        const Elf32_Phdr* h = &elf->prog_hdrs[k];
-        if (h->p_type != PT_LOAD)
+        // Pages that only contain file data
+        const Elf32_Addr file_map_end = has_bss ? PAGE_ALIGN(file_end) : mem_end;
+        map(PAGE_ALIGN(start), file_map_end, 0, proc_elf_fd, PAGE_ALIGN(h->p_offset), false);
+        if (!has_bss)
             continue;
 
-        const void* bytes_ptr = (void*)(load_address + h->p_offset);
-
-        // Copy segment
-        const auto runtime_address = runtime_load_address + h->p_vaddr;
-        Lptr dest_addr = new_lptr<void>(runtime_address);
-        dest_addr.memcpy(bytes_ptr, h->p_filesz);
-
-        // Fill the rest with 0. Very important, this is where bss is.
-        if (h->p_memsz > h->p_filesz)
+        // Page holding both the end of file data and the beginning of bss: private copy, already zeroed by mmap.
+        // We don't want it to map the file, as we need to zero out BSS, and we want to avoid COW page fault here
+        Elf32_Addr bss_pages = file_map_end;
+        if (const uint tail = min<uint>(ADDR_PAGE_OFF(file_end), h->p_filesz))
         {
-            dest_addr = runtime_load_address + (h->p_vaddr + h->p_filesz);
-            dest_addr.memset(0, h->p_memsz - h->p_filesz);
+            map(bss_pages, bss_pages + PAGE_SIZE, MAP_ANON, 0, 0, false);
+            const char* tail_data = (const char*)load_elf->file_buf + h->p_offset + h->p_filesz - tail;
+            new_lptr<void>(file_end - tail).memcpy(tail_data, tail);
+            bss_pages += PAGE_SIZE;
         }
+
+        // Pages that only contain bss
+        map(bss_pages, mem_end, MAP_ANON, 0, 0, true);
     }
+    num_pages += load_elf->num_pages();
 }
 
 void ELFLoader::allocate_stacks(Process* proc)
@@ -205,41 +198,22 @@ Lptr<char> ELFLoader::write_auxv(const Lptr<char>& stack_top, void* const argv0_
     return lt.convert_to<char>();
 }
 
-ELF* ELFLoader::load_elf(const SharedPointer<Dentry>& file, ELF_type expected_type, Process* proc)
-{
-    const auto abs_path = file->get_absolute_path_tmp();
-    const int fd = current_process->open(abs_path.c_str(), O_RDONLY, 0777);
-    if (fd < 0)
-        return nullptr;
-    const auto buf = new char[file->inode->size];
-    // Read file with read (and not VFS::load_file) to benefit from preload
-    const bool read_ok = current_process->read(fd, buf, file->inode->size) >= 0;
-    // Always close, otherwise the fd would be transferred to the new process by execve_transfer
-    current_process->close(fd);
-    if (!read_ok)
-    {
-        delete[] buf;
-        return nullptr;
-    }
-
-    const auto elf = load_elf(buf, expected_type, proc);
-
-    return elf;
-}
-
-ELF* ELFLoader::load_elf(void* buf, ELF_type expected_type, Process* proc)
+ELF* ELFLoader::load_elf(const SharedPointer<Dentry>& dentry, ELF_type expected_type, Process* proc)
 {
     ELF* elf;
-    if (!((elf = ELF::is_valid((uint)buf, expected_type))))
+    if (!((elf = ELF::is_valid(dentry, expected_type))))
         return nullptr;
 
-    uint load_address = (uint)buf;
-    uint runtime_load_addr = num_pages * PAGE_SIZE;
-    const auto dep = elf_dependence({elf, runtime_load_addr, buf});
+    const uint runtime_load_addr = num_pages * PAGE_SIZE;
+    const auto dep = elf_dependence({elf, runtime_load_addr});
     elf_dep_list->add(dep);
 
-    map_elf(elf, runtime_load_addr, proc);
-    load_elf_code(elf, load_address, runtime_load_addr);
+    const int proc_fd = proc->open(dentry, O_RDONLY, 0777);
+    if (proc_fd < 0)
+        return nullptr;
+    map_elf(elf, runtime_load_addr, proc, proc_fd);
+    proc->close(proc_fd);
+
     if (!dynamic_loading(elf, proc))
         return nullptr;
 

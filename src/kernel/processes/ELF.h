@@ -4,6 +4,7 @@
 #include "ELF_defines.h"
 #include <kstddef.h>
 #include <kstring.h>
+#include "../file_management/dentry.h"
 
 enum ELF_type
 {
@@ -14,7 +15,8 @@ enum ELF_type
 
 class ELF
 {
-	ELF(Elf32_Ehdr* elf32Ehdr, Elf32_Phdr* elf32Phdr, Elf32_Shdr* elf32Shdr, uint start_address);
+	ELF(int fd, Elf32_Ehdr* elf32Ehdr, Elf32_Phdr* elf32Phdr, Elf32_Shdr* elf32Shdr, uint start_address, size_t file_size);
+	ELF(int fd, void* file, size_t file_size);
 
 public:
 	Elf32_Ehdr global_hdr;
@@ -33,7 +35,11 @@ public:
     Elf32_Addr runtime_got_addr = ELF32_ADDR_ERR;
     Elf32_Addr hash_table_runtime_address = ELF32_ADDR_ERR;
 
-	explicit ELF(uint start_address);
+	void* file_buf = nullptr;
+	size_t file_size;
+	int fd;
+
+	static ELF* new_ELF(SharedPointer<Dentry> dentry);
 
 	~ELF();
 
@@ -47,11 +53,11 @@ public:
 
 	/**
 	 * Checks whether an ELF file is valid and supported
-	 * @param start_address GRUB module containing the ELF
+	 * @param dentry dentry of the ELF
 	 * @param expected_type expected type of the ELF
 	 * @return ELF* if it is valid, nullptr otherwise
 	 */
-	static ELF* is_valid(uint start_address, ELF_type expected_type);
+	static ELF* is_valid(SharedPointer<Dentry> dentry, ELF_type expected_type);
 
 	[[nodiscard]] size_t base_address() const;
 

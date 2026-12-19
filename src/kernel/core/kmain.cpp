@@ -38,7 +38,6 @@ extern "C" bool fpu_init_asm_();
 // Todo: cache eviction
 // Todo: FAT per-inode cluster chain cache (like Linux fs/fat/cache.c): each read still re-walks the chain from the first cluster, in memory (4 MiB cold read ~0.9 s)
 // Todo: `cat /bin/seq | wc -c` GPFs in userland after 65536 bytes (eip 0x41210a03), predates the radix tree page cache
-// Todo: load shared libs with mmap, make them shared between processes
 // Todo: 64-bit file offsets: Inode::size, FS API offsets, FileInterface::offset and lseek are 32-bit (4 GiB limit, 2 GiB for lseek; device inodes are capped at 4 GiB)
 // Todo: sleep until USB transfer completion instead of spinning in xHCI::wait_for_transfer_event (CPU busy and preemption locked during every disk read)
 extern "C" int kmain(uint ebx) // Ebx contains GRUB's multiboot2 structure pointer

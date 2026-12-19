@@ -1,13 +1,19 @@
 #include "ELF.h"
 #include <kstring.h>
+
+#include "scheduler.h"
 #include "../core/fb.h"
 #include "../file_management/VFS.h"
+#include "abi-bits/fcntl.h"
+#include "abi-bits/vm-flags.h"
 
 #define is_valid_exit_err {delete elf; return nullptr;}
 
-ELF* ELF::is_valid(uint start_address, ELF_type expected_type)
+ELF* ELF::is_valid(SharedPointer<Dentry> dentry, ELF_type expected_type)
 {
-    ELF* elf = new ELF(start_address);
+    ELF* elf = new_ELF(dentry);
+    if (!elf)
+        return nullptr;
 
     // Ensure this is an ELF
     if (elf->global_hdr.e_ident[0] != 0x7F || elf->global_hdr.e_ident[1] != 'E' || elf->global_hdr.e_ident[2] != 'L' ||
@@ -199,8 +205,8 @@ Elf32_Sym* ELF::get_symbol(const char* symbol_name) const
     return nullptr;
 }
 
-ELF::ELF(Elf32_Ehdr* elf32Ehdr, Elf32_Phdr* elf32Phdr, Elf32_Shdr* elf32Shdr,
-         uint start_address) : global_hdr(*elf32Ehdr)
+ELF::ELF(int fd, Elf32_Ehdr* elf32Ehdr, Elf32_Phdr* elf32Phdr, Elf32_Shdr* elf32Shdr,
+         uint start_address, size_t file_size) : global_hdr(*elf32Ehdr), file_buf((void*)start_address), file_size(file_size), fd(fd)
 {
     prog_hdrs = elf32Phdr;
     section_hdrs = elf32Shdr;
@@ -274,16 +280,42 @@ ELF::ELF(Elf32_Ehdr* elf32Ehdr, Elf32_Phdr* elf32Phdr, Elf32_Shdr* elf32Shdr,
     }
 }
 
-ELF::ELF(uint start_address)
-    : ELF((Elf32_Ehdr*)start_address,
-          (Elf32_Phdr*)(start_address + ((Elf32_Ehdr*)start_address)->e_phoff),
-          (Elf32_Shdr*)(start_address + ((Elf32_Ehdr*)start_address)->e_shoff),
-          start_address)
+ELF::ELF(int fd, void* file, size_t file_size) : ELF(fd, (Elf32_Ehdr*)file,
+          (Elf32_Phdr*)((Elf32_Addr)file + ((Elf32_Ehdr*)file)->e_phoff),
+          (Elf32_Shdr*)((Elf32_Addr)file + ((Elf32_Ehdr*)file)->e_shoff),
+          (Elf32_Addr)file, file_size)
 {
+
+}
+
+ELF* ELF::new_ELF(SharedPointer<Dentry> dentry)
+{
+    Process* current_process = Scheduler::get_running_process();
+    int err;
+    const size_t file_size = Dentry::follow_mount(dentry)->inode->size;
+    const int fd = current_process->open(dentry, O_RDONLY, 0777);
+    if (fd < 0)
+    {
+        printf_warn("%s: open failed\n", __PRETTY_FUNCTION__);
+        return nullptr;
+    };
+
+    void* file_data = Memory::mmap(nullptr, file_size, PROT_READ, MAP_PRIVATE, fd, 0, err, current_process, false, false);
+    if (!file_data)
+    {
+        printf_warn("%s: mmap failed\n", __PRETTY_FUNCTION__);
+        current_process->close(fd);
+        return nullptr;
+    }
+
+    return new ELF(fd, file_data, file_size);
 }
 
 ELF::~ELF()
 {
+    if (Memory::munmap(file_buf, file_size, Scheduler::get_running_process()) < 0)
+        irrecoverable_error("%s: munmap failed", __PRETTY_FUNCTION__);
+    Scheduler::get_running_process()->close(fd);
 }
 
 size_t ELF::base_address() const
