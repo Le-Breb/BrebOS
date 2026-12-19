@@ -51,16 +51,14 @@ size_t CircularBuffer<T>::write(T* buf, size_t n)
 {
     n = min(n, capacity - size);
 
-    if (beg + size + n <= limit)
-    {
-        memcpy(beg + size, buf, n);
-    }
-    else {
-        size_t s1 = limit - beg - size;
-        memcpy(beg + size, buf, s1);
-        size_t s2 = n - s1;
-        memcpy(data, buf + s1, s2);
-    }
+    // Stored data may already wrap, so the end can be before beg
+    size_t end = (size_t)(beg - data) + size;
+    if (end >= capacity)
+        end -= capacity;
+
+    size_t s1 = min(n, capacity - end);
+    memcpy(data + end, buf, s1 * sizeof(T));
+    memcpy(data, buf + s1, (n - s1) * sizeof(T));
 
     size += n;
     return n;
