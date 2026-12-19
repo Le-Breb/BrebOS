@@ -491,6 +491,25 @@ int Process::open(const char* pathname, int flags, mode_t mode)
     return err;
 }
 
+int Process::open(const SharedPointer<Dentry>& dentry, int flags, mode_t mode)
+{
+    int fd = get_free_fd();
+    if (fd == -1)
+        return -EMFILE; // No more file descriptors available for current process
+
+    int err;
+    if (auto sys_fd = VFS::open_file(dentry, flags, mode, err))
+    {
+        // OK
+        file_descriptors[fd] = new file_descriptor {fd, sys_fd->fd};
+        return fd;
+    }
+
+    // Error
+    release_fd(fd);
+    return err;
+}
+
 int Process::read(int fd, void* buf, size_t count) const
 {
     auto sys_fd = proc_to_sys_fd(fd);

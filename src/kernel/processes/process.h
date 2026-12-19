@@ -272,6 +272,8 @@ public:
 	 */
 	int open(const char* pathname, int flags, mode_t mode);
 
+	int open(const SharedPointer<Dentry>& dentry, int flags, mode_t mode);
+
 	/**
 	 * Reads data from a file descriptor
 	 * @param fd file descriptor to read from

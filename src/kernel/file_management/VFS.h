@@ -196,6 +196,16 @@ public:
 	static FileInterface* open_file(const char* pathname, int flags, mode_t mode, int& err, const char* work_dir);
 
 	/**
+	 * Opens an existing file
+	 * @param dentry dentry of the file to open, must not be null
+	 * @param flags opening parameters
+	 * @param mode mode bits used when creating a file
+	 * @param err error code to return in case of failure
+	 * @return the file descriptor on success, nullptr if an error occurred
+	 */
+	static FileInterface* open_file(const SharedPointer<Dentry>& dentry, int flags, mode_t mode, int& err);
+
+	/**
 	 * Opens a TTY
 	 * @param target TTY to open
 	 * @param err error code to return in case of failure

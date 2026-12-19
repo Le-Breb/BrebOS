@@ -477,16 +477,44 @@ int VFS::close(int fd)
 	return 0; // Success
 }
 
+static constexpr int open_supported_flags = O_RDONLY | O_RDWR | O_WRONLY | O_TRUNC | O_CREAT | O_SYNC | O_APPEND;
+
 FileInterface* VFS::open_file(const char* pathname, int flags, mode_t mode, int& err, const char* work_dir)
 {
-#define open_file_leave_with_error(e) { lowest_free_fd=min((int)lowest_free_fd, system_fd); err = e; return nullptr;}
-	constexpr int supported_flags = O_RDONLY | O_RDWR | O_WRONLY | O_TRUNC | O_CREAT | O_SYNC | O_APPEND;
+	SharedPointer<Dentry> dentry = TRY_OR(get_file_dentry(pathname, work_dir), nullptr);
+	if (!dentry)
+	{
+		if (!(flags & O_CREAT))
+		{
+			err = -ENOENT; // File not found
+			return nullptr;
+		}
+		if (const int flags_check = flags & ~open_supported_flags) // Check before creating the file
+		{
+			printf_warn("Open called with the following unsupported flags: 0x%x", flags_check);
+			err = -EINVAL;
+			return nullptr;
+		}
+		dentry = touch(pathname, work_dir);
+		if (!dentry)
+		{
+			err = -EACCES;
+			return nullptr;
+		}
+	}
 
-	int system_fd = get_free_fd();
+	return open_file(dentry, flags, mode, err);
+}
+
+FileInterface* VFS::open_file(const SharedPointer<Dentry>& dentry, int flags, mode_t mode, int& err)
+{
+#define open_file_leave_with_error(e) { lowest_free_fd=min((int)lowest_free_fd, system_fd); err = e; return nullptr;}
+
+	const int system_fd = get_free_fd();
 	if (system_fd == -1)
 		open_file_leave_with_error(-ENFILE) // No free file descriptors
 
-	if (const int flags_check = flags & ~supported_flags)
+	if (const int flags_check = flags & ~open_supported_flags)
 	{
 		printf_warn("Open called with the following unsupported flags: 0x%x", flags_check);
 		open_file_leave_with_error(-EINVAL);
@@ -494,37 +522,23 @@ FileInterface* VFS::open_file(const char* pathname, int flags, mode_t mode, int&
 
 	if ((flags & O_CREAT || flags & O_TMPFILE) && mode != 0777)
 		printf_warn("Open called on '%s' with the following unsupported mode: 0%o. File will be opened, "
-			  "but with 0777 mode", pathname, mode);
+			  "but with 0777 mode", dentry->get_absolute_path_tmp().c_str(), mode);
 
-
-	SharedPointer<Dentry> dentry = TRY_OR(get_file_dentry(pathname, work_dir), nullptr);
-	if (!dentry)
-	{
-		if (flags & O_CREAT)
-		{
-			dentry = touch(pathname, work_dir);
-			if (!dentry)
-				open_file_leave_with_error(-EACCES)
-		}
-		else
-			open_file_leave_with_error(-ENOENT) // File not found
-	}
-
-	dentry = Dentry::follow_mount(dentry);
+	const SharedPointer<Inode> inode = Dentry::follow_mount(dentry)->inode;
 
 	// Block devices are read-only: writing to them would corrupt the file system they hold
-	if (dentry->inode->type == Inode::BlockDev && flags & (O_WRONLY | O_RDWR | O_TRUNC))
+	if (inode->type == Inode::BlockDev && flags & (O_WRONLY | O_RDWR | O_TRUNC))
 		open_file_leave_with_error(-EACCES)
 
 	// Directories can't be opened for writing (this also prevents truncating them)
-	if (dentry->inode->type == Inode::Dir && (flags & O_WRONLY || flags & O_RDWR))
+	if (inode->type == Inode::Dir && (flags & O_WRONLY || flags & O_RDWR))
 		open_file_leave_with_error(-EISDIR)
 
 	// Truncate file if asked and permitted by flags
 	if (flags & O_TRUNC && (flags & O_WRONLY || flags & O_RDWR))
-		if (!resize(dentry->inode.get(), 0))
+		if (!resize(inode.get(), 0))
 			open_file_leave_with_error(-EIO) // IO error (I did not check if this whether it's man compliant)
-	file_descriptors[system_fd] = SharedPointer<FileInterface>(new File(system_fd, flags, 0, dentry->inode));
+	file_descriptors[system_fd] = SharedPointer<FileInterface>(new File(system_fd, flags, 0, inode));
 
 	return file_descriptors[system_fd].get();
 }
