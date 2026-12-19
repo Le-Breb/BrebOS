@@ -54,20 +54,18 @@ const void* FB::progress_bar_owner = nullptr;
 
 void FB::scroll(uint n)
 {
-	shadow_start = (shadow_start + n * fb_width) % shadow_lim;
-	if (shadow_start >= shadow_lim)
-		shadow_start = shadow_lim;
+	shadow_start = (shadow_start + n * characters_per_line) % shadow_lim;
 
 	// Clear the last n lines
-	uint shadow_row_base_off = shadow_start + (fb_height - n) * fb_width;
+	uint shadow_row_base_off = shadow_start + (characters_per_col - n) * characters_per_line;
 	for (uint y = 0; y < n; y++)
 	{
-		auto shadow_off = shadow_row_base_off + y * fb_width;
+		auto shadow_off = shadow_row_base_off + y * characters_per_line;
 		if (shadow_off >= shadow_lim)
 			shadow_off -= shadow_lim;
 
 		cell* shadow_row = fb_shadow + shadow_off;
-		for (uint x = 0; x < fb_width; x++)
+		for (uint x = 0; x < characters_per_line; x++)
 			shadow_row[x].c = '\0';
 	}
 
@@ -156,7 +154,7 @@ void FB::putchar(
 	update_dirty_rect();
 
 	// Write character
-	auto shadow_off = shadow_start + caret_y * fb_width + caret_x;
+	auto shadow_off = shadow_start + caret_y * characters_per_line + caret_x;
 	if (shadow_off >= shadow_lim)
 		shadow_off -= shadow_lim;
 	fb_shadow[shadow_off] = {FG, BG, cc};
@@ -193,10 +191,8 @@ void FB::unlock_flushing()
 
 void FB::clear_screen()
 {
-    uint idx = 0;
-    for (uint y = 0; y < fb_height; y++)
-	    for (uint x = 0; x < fb_width; x++)
-		    fb_shadow[idx++] = {FG, BG, '\0'};
+    for (uint i = 0; i < shadow_lim; i++)
+	    fb_shadow[i] = {FG, BG, '\0'};
 
     caret_x = caret_y = 0;
 	dirty_start_x = dirty_start_y = 0;
@@ -403,7 +399,7 @@ bool FB::flush()
 	if (lock_flush)
 		return false;
 
-	auto cursor_shadow_off = shadow_start + caret_y * fb_width + caret_x;
+	auto cursor_shadow_off = shadow_start + caret_y * characters_per_line + caret_x;
 	if (cursor_shadow_off >= shadow_lim)
 		cursor_shadow_off -= shadow_lim;
 
@@ -417,7 +413,7 @@ bool FB::flush()
 	auto fb_start = fb + fb_y_off + fb_x_off;
 
 	// Compute shadow base offsets
-	auto shadow_y_off = dirty_start_y * fb_width + shadow_start;
+	auto shadow_y_off = dirty_start_y * characters_per_line + shadow_start;
 	auto shadow_off = shadow_y_off + dirty_start_x;
 
 	// Compute dirty rectangle dimensions
@@ -427,7 +423,7 @@ bool FB::flush()
 	for (uint y = 0; y < n_y; y++)
 	{
 		// Compute shadow row offset
-		auto shadow_y_off2 = shadow_off + y * fb_width;
+		auto shadow_y_off2 = shadow_off + y * characters_per_line;
 		if (shadow_y_off2 >= shadow_lim)
 			shadow_y_off2 -= shadow_lim;
 		// Compute fb row offset
@@ -537,11 +533,11 @@ void FB::init(uint fps)
 	if (!((fb = (uint32_t*)Memory::register_physical_data(framebuffer_addr, fb_size))))
 		irrecoverable_error("Cannot map framebuffer");
 
-	fb_shadow = new cell[fb_width * fb_height];
 	progress_bar_height = font->characterSize / 2;
 	characters_per_line = fb_width / 8;
 	characters_per_col = fb_height / font->characterSize;
-	shadow_lim = fb_width * fb_height;
+	shadow_lim = characters_per_line * characters_per_col;
+	fb_shadow = new cell[shadow_lim];
 	FB::fps = fps;
 
 	FG = WHITE_COLOR;
