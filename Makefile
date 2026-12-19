@@ -34,6 +34,7 @@ BOOTLOADER_BIN=$(BOOTLOADER_BUILD_DIR)/bootloader.bin
 BOOTLOADER2_BIN=$(BOOTLOADER_BUILD_DIR)/bootloader2.bin
 BUSYBOX_DIR=busybox
 BUSYBOX_PROGRAMS_LIST=src/busybox_config/programs.list
+BUSYBOX_BASELINE_CONFIG=src/busybox_config/.config
 BUSYBOX_LIB=$(BUSYBOX_DIR)/0_lib/libbusybox.so.1.36.1
 
 # QEMU tries accelerators in order: KVM if available, TCG (emulation) otherwise.
@@ -234,7 +235,7 @@ BOOTLOADER_SRC=$(shell find bootloader -maxdepth 1 -type f \( -name '*.cpp' -o -
 $(BOOTLOADER_BIN) $(BOOTLOADER2_BIN) &: $(BOOTLOADER_SRC)
 	+$(MAKE) -C bootloader
 
-$(BUSYBOX_DIR)/.config: $(BUSYBOX_PROGRAMS_LIST) utils/gen_busybox_config.sh
+$(BUSYBOX_DIR)/.config: $(BUSYBOX_PROGRAMS_LIST) $(BUSYBOX_BASELINE_CONFIG) utils/gen_busybox_config.sh
 	+./utils/gen_busybox_config.sh
 
 $(BUSYBOX_LIB): $(BUSYBOX_DIR)/.config

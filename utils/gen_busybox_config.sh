@@ -4,8 +4,9 @@
 
 # Regenerates busybox/.config so that exactly the applets listed in
 # src/busybox_config/programs.list are enabled ("busybox coreutils" and any
-# other busybox applet), leaving every other setting untouched. The shell
-# (sh/ash) is always kept on and is not controlled by programs.list.
+# other busybox applet). Every other setting comes from the tracked baseline
+# src/busybox_config/.config. The shell (sh/ash) is always kept on and is not
+# controlled by programs.list.
 #
 # This is the same sed + "make oldconfig" technique busybox's own
 # make_single_applets.sh uses to toggle one applet at a time, just applied to
@@ -24,9 +25,8 @@ BASELINE_CONFIG="$BREBOS/src/busybox_config/.config"
   exit 1
 }
 
-# Seed busybox/.config with the tracked baseline (non-applet settings: build
-# as individual binaries, shell selection, etc.) the first time around.
-[ -f "$BUSYBOX_DIR/.config" ] || cp "$BASELINE_CONFIG" "$BUSYBOX_DIR/.config"
+# Start from the tracked baseline (non-applet settings), the source of truth.
+cp "$BASELINE_CONFIG" "$BUSYBOX_DIR/.config"
 
 cd "$BUSYBOX_DIR"
 
