@@ -47,12 +47,17 @@ determination ended up creating *BrebOS* :D!
 Make sure you have the following packages installed on you machine:
 - **make** | Build system
 - **ninja-build** | Build system
+- **meson** | Build system (mlibc)
+- **git** | Fetches mlibc and busybox
+- **wget** | Fetches binutils, autoconf and gcc sources
 - **nasm** | ASM compiler
 - **gcc** | C compiler
 - **g++** | C++ compiler
 - **mtools** | DOS disks utilities
 - **xorriso** | ISO manipulator
+- **grub-pc-bin** / **grub-common** | Bootloader and `grub-mkrescue`
 - **qemu-system-i386** | Emulator
+- **qemu-utils** | `qemu-img`, creates disk images
 - **dnsmasq** | DHCP server
 - **libgmp3-dev** | GCC build dependence
 - **libmpc-dev** | GCC build dependence
@@ -70,11 +75,12 @@ Run (inside the repo)
 ⚠️This takes a while (~8min on my machine). You only need to run this once.⚠️ <br>
 ℹ️ This does not install anything globally on your machine, everything is downloaded and built in the repo. ℹ️<br>
 
-That script builds installs:
+That script builds and installs:
 - `mlibc`: a c standard library
-- `libstdc++-v3` : a c++ standard library
+- `libstdc++-v3` : a c++ standard library, built twice: once for userland, once freestanding for the kernel
 - `i686-brebos-gcc`: a hosted compiler, aware of Brebos, mlibc and libstdc++ internals
-- `binutils` and `autoconf` : required for building gcc and libstdc++-v3  
+- `binutils` and `autoconf` : required for building gcc and libstdc++-v3
+- `busybox`: sources are cloned and configured, programs are built by `make`
 
 Now you can build the project itself:
 ```sh
@@ -99,7 +105,7 @@ The shell language is a subset of the Linux one. You should be able to use every
 Linux.<br>
 
 As 42sh follows the Linux shell syntax, you can start a program simply by typing `<program_path> [argv1] [argv2] ...`.
-The kernel `$PATH` is filled with `/bin`, where all programs are. Hence, to start `/bin/a_program`, simply write
+`$PATH` is filled with `/bin`, where all programs are. Hence, to start `/bin/a_program`, simply write
 `a_program`.
 
 > ⚠️ 42sh does NOT run in interactive mode (yet ?). This means each command you make is independent of one
@@ -121,21 +127,21 @@ All programs are placed by the build system in `/bin` in the OS disk image. Unde
 
 Here is the list of the main programs present:
 
-| Command                      | Description                                                                                    |
-|------------------------------|------------------------------------------------------------------------------------------------|
-| `q`                          | Quit (Shutdown).                                                                               |
-| `ls <path>`                  | Lists files and directories at `path`.                                                         |
-| `mkdir <path/dir_name>`      | Creates the directory `dir_name` at `path`.                                                    |
-| `touch <dir_path/file_name>` | Creates the file `file_name` at `dir_path`.                                                    |
-| `wget [OPTIONS] <endpoint>`                 | Downloads stuff with `HTTP GET` |
-| `cat <path>`                 | Prints the content of the file at `path`.  |
-| `cls`                | Clears the screen.                                                                              |
+| Command                      | Description                                 |
+|------------------------------|---------------------------------------------|
+| `q`                          | Quit (Shutdown).                            |
+| `ls <path>`                  | Lists files and directories at `path`.      |
+| `mkdir <path/dir_name>`      | Creates the directory `dir_name` at `path`. |
+| `touch <dir_path/file_name>` | Creates the file `file_name` at `dir_path`. |
+| `wget [OPTIONS] <endpoint>`  | Downloads stuff with `HTTP GET`             |
+| `cat <path>`                 | Prints the content of the file at `path`.   |
+| `cls`                        | Clears the screen.                          |
 
 ### Running your own programs inside BrebOS (How cool is this !? ◝(ᵔᗜᵔ)◜)
 
 BrebOS can run C++ programs that *you* write, provided they respect the following conditions:
 
-- Most of the standard libc is available. If something is not available, you will have a link error, indicating an undefined reference or undeclared function. You can also include `<ksyscalls.h>` in your programs, which you can find at `src/libc`. This is a small OS specific library which provides handy syscalls.
+- Most of the standard libc is available. If something is not available, you will have a link error, indicating an undefined reference or undeclared function. You can also include `<ksyscalls.h>` in your programs, which you can find at `src/libk`. This is a small OS specific library which provides handy syscalls.
 - The STL (C++ standard library) is available.
 - Any C++ feature (normally) works, including RTTI and exceptions!
 
@@ -165,15 +171,24 @@ running locally, which is automatically started when executing `make run`.
     - Double buffering
     - Font rendering
 - **File System 📁**
-    - ATA driver (taken from osdev.com, not implemented by me)
+    - ATA driver (taken from osdev.org, not implemented by me)
     - USB driver (half taken from [a series of youtube tutorials](https://www.youtube.com/watch?v=W0EqQiDSoxE&list=PLATP7rOKo3E82tBnMp90B4zejpWeAKlxn), half generated by Claude)
       - USB
       - BOT
       - SCSI
       - xHCI
+    - Block device layer, splitting transfers to fit each driver's limits
     - SuperFloppy and MBR support
-    - FAT32 support
+    - FAT32 support (read/write, mkdir, touch, FSInfo maintenance)
     - VFS which abstracts hardware/file_system specific details and provide a unified interface within the kernel.
+        - dentry cache, with negative dentries and eviction
+        - inode cache: a file never has two inodes
+        - mount points
+        - devfs: block devices readable through `/dev/sdX`
+    - Page cache
+        - per inode, looked up through a radix tree
+        - read/write go through it, only dirty blocks are written back
+        - FAT tables and directories cached through the block device's own inode
 - **Network stack 🖧**
     - E1000 Ethernet card driver (mainly taken from [here](https://wiki.osdev.org/Intel_Ethernet_i217))
     - Ethernet
@@ -183,13 +198,17 @@ running locally, which is automatically started when executing `make run`.
     - ARP
     - DHCP
     - TCP (weak for now)
+    - DNS
     - HTTP GET
-- **Interrupts 🔔** (IDT)
+- **Interrupts 🔔** (IDT, PIC)
+- **PIT timer ⏱️** (scheduling, sleep)
+- **PCI enumeration**
 
 ### Memory 🧠
 - **Segmentation ✂️** (GDT setup)
 - **Paging 🔀** (PDT, page tables)
-- **Dynamic memory allocation 📦** (malloc, free)
+- **Kernel heap 📦** (slab allocators)
+- **mmap 🗺️** (anonymous and file backed, munmap, mprotect). Userland malloc is built on top of it
 - **Lazy memory allocation 🥱** (actually allocate memory only when processes try to access it)
 - **Shared pages 🤝** (Read-Only shared pages and Copy-On-Write)
 
@@ -199,31 +218,36 @@ running locally, which is automatically started when executing `make run`.
 - **Preemptive scheduling ✋**
 - **Syscalls 📞**
     - 'man page'-ish 🖹
-      - execve/fork
-      - malloc/free/realloc/mmap/mprotect
-      - open/read/write/close/lseek/fcntl/dup/dup2/pipe
-      - stat/fstat
+      - execve/fork/exit
+      - mmap/munmap/mprotect
+      - open/read/write/close/lseek/fcntl/dup/dup2/pipe/isatty
+      - stat/fstat/getdents
       - getcwd/chdir
-      - kill/sigaction/sigprocmask
-      - get_pid/wait_pid
-      - mkdir/touch
-      - tcbset
+      - kill/signal/sigaction/sigprocmask/sigreturn
+      - getpid/waitpid
+      - sleep
+      - mkdir
+      - sysconf (stub)
+      - tcbset (TLS)
     - custom 🎨
-      - terminate_process
-      - get_screen_dimensions
+      - touch
+      - opendir
+      - get_file_size/load_file
+      - get_screen_dimensions/clear_screen/printf
+      - lock/unlock framebuffer flushing
+      - feh (display an RGB image)
       - get_key
       - shutdown
-      - runtime dynamic linker for lazy symbol resolution
-      - ls
-      - clear_screen
       - wget
+      - GDB notify/unload ELF
 - **ELF support </>**
-    - ELF loading and execution (ELF parsing, address space setup)
+    - ELF loading and execution (ELF parsing, ELFs mapped with mmap)
     - ABI conforming stack layout
     - mlibc (libc)
-    - dynamically linked programs support
+    - dynamically linked programs, through an ELF interpreter (`ld.so`)
     - libstdc++-v3 (c++ standard library)
     - OS specific library (not mandatory) that provides handy syscalls wrappers
+- **init → terminal → 42sh** process chain
 - **42sh (Shell) 👨🏻‍💻**
     - command lists/compound lists
     - if/else
@@ -240,6 +264,9 @@ running locally, which is automatically started when executing `make run`.
         - continue
         - break
         - pwd
+        - cd
+        - exit
+        - unset
     - redirections
     - pipeline
     - command substitution
@@ -256,10 +283,15 @@ Hand made bootloader, that:
 - jumps in stage2 bootloader
 - stage2 then loads the kernel and jumps in it
 
+> This custom bootloader is (sadly) currently not in use, as it does retrieve the memory map provided by the BIOS,
+> which the OS relies on. For now, the BrebOS uses grub instead.
+
 ### Misc ✚
 
 - PS2 Keyboard driver ⌨
 - Hosted cross-compiler
+- BusyBox programs
+- GDB integration: user ELFs symbols are loaded into GDB at runtime (`gdb_elf_loader.py`)
 
 ### Roadmap 🛣️
 
