@@ -70,6 +70,11 @@ class FB
     static uint shadow_lim;
     static uint shadow_start;
 
+    // What is currently on screen, indexed by screen position. Lets flush skip unchanged cells.
+    static cell* fb_front;
+    // Never stored by putchar (clamped below 255): an invalidated front cell matches nothing
+    static constexpr uint8_t INVALID_CELL = 255;
+
     static bool lock_flush;
     static volatile bool ready_signal_requested;
     static bool show_cursor;
@@ -84,6 +89,13 @@ class FB
     static constexpr char progress_char = (char)129;
 
     static void update_dirty_rect();
+
+    static bool renders_same(const cell& a, const cell& b);
+
+    /**
+     * Force the next flushes to redraw the cells in [x0, x1) x [y0, y1), after something drew over them
+     */
+    static void invalidate_front(uint x0, uint y0, uint x1, uint y1);
 public:
     /**
      * Draws a w*h rgb image on the framebuffer.

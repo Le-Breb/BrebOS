@@ -39,6 +39,8 @@ FB::cell* FB::fb_shadow = nullptr;
 uint FB::shadow_lim = 0;
 uint FB::shadow_start = 0;
 
+FB::cell* FB::fb_front = nullptr;
+
 bool FB::lock_flush = false;
 volatile bool FB::ready_signal_requested = false;
 bool FB::show_cursor = false;
@@ -110,6 +112,7 @@ void FB::release_progres_bar(const void* id)
 	dirty_end_y = dirty_end_y > 1 ? dirty_end_y : 1;
 	dirty_start_x = 0;
 	dirty_end_x = characters_per_line;
+	invalidate_front(0, 0, characters_per_line, 1);
 	progress_bar_owner = nullptr;
 }
 
@@ -128,7 +131,8 @@ void FB::putchar(
 	if (c >= 255)
 		c = 0xDB;
 
-	auto cc = (uint8_t)c;
+	// Spaces are stored as empty cells, so flush sees them as equal
+	auto cc = c == ' ' ? (uint8_t)'\0' : (uint8_t)c;
 
 	// Delete character
 	if (c == '\b')
@@ -336,6 +340,22 @@ void FB::set_bg(uint32_t bg)
     BG = bg;
 }
 
+bool FB::renders_same(const cell& a, const cell& b)
+{
+	// Empty cells only show their bg
+	return a.c == b.c && a.bg == b.bg && (a.c == '\0' || a.fb == b.fb);
+}
+
+void FB::invalidate_front(uint x0, uint y0, uint x1, uint y1)
+{
+	x1 = x1 < characters_per_line ? x1 : characters_per_line;
+	y1 = y1 < characters_per_col ? y1 : characters_per_col;
+
+	for (uint y = y0; y < y1; y++)
+		for (uint x = x0; x < x1; x++)
+			fb_front[y * characters_per_line + x].c = INVALID_CELL;
+}
+
 void FB::update_dirty_rect()
 {
 	dirty_start_y = caret_y < dirty_start_y ? caret_y : dirty_start_y;
@@ -363,6 +383,8 @@ void FB::draw_rgb(const unsigned char* rgb, uint w, uint h)
 		i += fb_width - w;
 		//i %= fb_width * fb_height;
 	}
+
+	invalidate_front(0, 0, (w + 7) / 8, (h + font->characterSize - 1) / font->characterSize);
 }
 
 [[noreturn]]
@@ -426,6 +448,7 @@ bool FB::flush()
 		auto shadow_y_off2 = shadow_off + y * characters_per_line;
 		if (shadow_y_off2 >= shadow_lim)
 			shadow_y_off2 -= shadow_lim;
+		auto front_row = fb_front + (dirty_start_y + y) * characters_per_line + dirty_start_x;
 		// Compute fb row offset
 		auto by = y * font->characterSize;
 
@@ -433,6 +456,12 @@ bool FB::flush()
 		{
 			// Get cell info
 			auto cell = fb_shadow[shadow_y_off2 + x];
+
+			// Skip cells already on screen
+			if (renders_same(cell, front_row[x]))
+				continue;
+			front_row[x] = cell;
+
 			uint8_t c = cell.c;
 			auto fg = cell.fb;
 			auto bg = cell.bg;
@@ -538,6 +567,8 @@ void FB::init(uint fps)
 	characters_per_col = fb_height / font->characterSize;
 	shadow_lim = characters_per_line * characters_per_col;
 	fb_shadow = new cell[shadow_lim];
+	fb_front = new cell[shadow_lim];
+	invalidate_front(0, 0, characters_per_line, characters_per_col);
 	FB::fps = fps;
 
 	FG = WHITE_COLOR;
