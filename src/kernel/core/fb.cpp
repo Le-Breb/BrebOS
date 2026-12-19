@@ -130,7 +130,7 @@ void FB::putchar(
 	if (c >= 255)
 		c = 0xDB;
 
-	char cc = (char)(c & 0xFF);
+	auto cc = (uint8_t)c;
 
 	// Delete character
 	if (c == '\b')
@@ -437,7 +437,7 @@ bool FB::flush()
 		{
 			// Get cell info
 			auto cell = fb_shadow[shadow_y_off2 + x];
-			char c = cell.c;
+			uint8_t c = cell.c;
 			auto fg = cell.fb;
 			auto bg = cell.bg;
 			auto glyph = &r_font[c * font->characterSize * 8];

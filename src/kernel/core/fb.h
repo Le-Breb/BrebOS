@@ -48,7 +48,7 @@ class FB
     struct cell
     {
         uint32_t fb, bg;
-        char c;
+        uint8_t c;
     };
 
     static uint32_t* fb;
