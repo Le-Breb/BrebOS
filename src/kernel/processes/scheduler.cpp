@@ -765,6 +765,8 @@ void Scheduler::start_kernel_process(void* eip)
     p->k_stack_state.esp = k_stack_top;
     __asm__ volatile("mov %%ss, %0" : "=r"(p->k_stack_state.ss));
     __asm__ volatile("mov %%cs, %0" : "=r"(p->k_stack_state.cs));
+    __asm__ volatile("mov %%ds, %0" : "=r"(p->k_cpu_state.ds));
+    p->k_cpu_state.es = p->k_cpu_state.fs = p->k_cpu_state.ds;
     p->k_stack_state.eflags = get_eflags();
 
     // For the process to be recognized as a kernel process

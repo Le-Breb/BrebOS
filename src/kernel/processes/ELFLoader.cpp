@@ -134,6 +134,7 @@ void ELFLoader::setup_pcb(int argc, const char** argv, const char** envp, Proces
     proc->stack_state.eip = entry_point;
     proc->stack_state.ss = 0x20 | 0x03;
     proc->stack_state.cs = 0x18 | 0x03;
+    proc->cpu_state.ds = proc->cpu_state.es = proc->cpu_state.fs = 0x20 | 0x03;
     proc->stack_state.esp = (size_t)write_args_to_stack(argc, argv, envp);
     proc->stack_state.eflags = 0x200;
     proc->stack_state.error_code = 0;

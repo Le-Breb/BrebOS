@@ -25,22 +25,19 @@ resume_user_process_asm_:
     mov ebx, [eax + 04]
     push ebx
 
-.set_user_data_segments:
-    mov ax, 0x23
-    mov ds, ax
-    mov es, ax
-    mov fs, ax
-
 .restore_regs:
     mov eax, [esp + 24] ; get cpu_state ptr
 
+    mov es, word [eax + 32]
+    mov fs, word [eax + 36]
     mov ebx, [eax + 04]
     mov ecx, [eax + 08]
     mov edx, [eax + 12]
     mov esi, [eax + 16]
     mov edi, [eax + 20]
     mov ebp, [eax + 24]
-    mov eax, [eax + 00]
+    mov ds, word [eax + 28]     ; DS last: the loads above go through it
+    mov eax, [ss:eax + 00]
 
 .jump:
 	iret
@@ -69,13 +66,16 @@ resume_syscall_handler_asm_:
     push ebx
 
 .restore_regs:
+    mov es, word [ecx + 32]
+    mov fs, word [ecx + 36]
     mov eax, [ecx + 00]
     mov ebx, [ecx + 04]
     mov edx, [ecx + 12]
     mov esi, [ecx + 16]
     mov edi, [ecx + 20]
     mov ebp, [ecx + 24]
-    mov ecx, [ecx + 08]
+    mov ds, word [ecx + 28]     ; DS last: the loads above go through it
+    mov ecx, [ss:ecx + 08]
 
 .jump:
     iret
@@ -135,7 +135,10 @@ interrupt_handler_%1_asm_:
 %endmacro
 
 common_interrupt_handler:               ; the common parts of the generic interrupt handler
-    ; save the registers
+    ; save the registers (segments end up after ebp in cpu_state_t)
+    push    fs
+    push    es
+    push    ds
     save_regs
 
     ; Interrupt gates don't clear DF, and code compiled for the kernel expects it cleared (rep movs/stos)
@@ -149,7 +152,7 @@ common_interrupt_handler:               ; the common parts of the generic interr
     ; push kesp, i.e. ESP value before the interrupt was fired. Useful when CPU doesn't push ESP (nor SS) because the
     ; interrupt did not involve a privilege level change
     mov eax, esp
-    add eax, 48
+    add eax, 60
     push eax
 
     ; call the C function
@@ -158,24 +161,11 @@ common_interrupt_handler:               ; the common parts of the generic interr
     ; pop kesp
     add esp, 4
 
-    ; Restore the data segments of the context we are returning to, picked from the RPL of the saved CS.
-    ; Returning to ring 3 requires the user data selector: a privilege-changing iret nulls any of DS/ES/FS whose
-    ; DPL is below the target CPL, so leaving the kernel ones loaded would drop userland back with NULL segments.
-    ; Stack here: cpu_state (28) | int number (4) | error code (4) | eip (4) | cs
-    mov eax, [esp + 40]                 ; saved CS
-    and eax, 3                          ; RPL == target CPL
-    jz  .kernel_data_segments
-    mov ax, 0x23                        ; user data selector
-    jmp .load_data_segments
-.kernel_data_segments:
-    mov ax, 0x10                        ; kernel data selector
-.load_data_segments:
-    mov ds, ax
-    mov es, ax
-    mov fs, ax
-
     ; restore the registers
     restore_regs
+    pop     ds
+    pop     es
+    pop     fs
 
     ; restore the esp
     add     esp, 8

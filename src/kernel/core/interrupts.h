@@ -17,6 +17,9 @@ struct cpu_state
 	uint esi;
 	uint edi;
 	uint ebp;
+	uint ds; // Selectors pushed as dwords, only the low 16 bits matter
+	uint es;
+	uint fs;
 } __attribute__((packed));
 
 typedef struct cpu_state cpu_state_t;
