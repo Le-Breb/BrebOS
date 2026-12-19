@@ -25,3 +25,9 @@ head
 tail
 tree
 stat
+du
+seq
+sleep
+sort
+sum
+tac
