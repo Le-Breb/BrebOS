@@ -4,8 +4,10 @@
 
 #include "ELFLoader.h"
 #include "scheduler.h"
+#include "../misc/HostLink.h"
 #include "../core/memory/memory.h"
 #include "../core/fb.h"
+#include "../core/PIT.h"
 #include "../file_management/VFS.h"
 #include "../utils/comparison.h"
 #include "errno.h"
@@ -402,10 +404,41 @@ pid_t Process::fork()
     }
 
     Scheduler::set_process_ready(child);
+    HostLink::printf(HostLink::Channel::Process, "fork pid=%d ppid=%d", child->pid, pid);
 
     children.add(child->pid);
     child->cpu_state.eax = 0; // Fork returns 0 in child process
     return child->pid;
+}
+
+void Process::send_stats(uint snapshot, const char* state) const
+{
+    // Physical memory of the user address space. Kernel processes do not have one
+    uint resident = 0, shared = 0;
+    for (uint i = 0; bin_path && i < 768; i++)
+    {
+        if (!pdt->entries[i])
+            continue;
+        for (const uint pte : page_tables[i].entries)
+        {
+            if (!(pte & PAGE_PRESENT))
+                continue;
+            resident++;
+            if (Memory::frame_rc[PTE_FRAME(pte)] > 1 || Memory::frame_cache_page[PTE_FRAME(pte)])
+                shared++;
+        }
+    }
+
+    uint num_fds = 0;
+    for (const auto* fd : file_descriptors)
+        num_fds += fd != nullptr;
+
+    // bin goes last as it may contain spaces
+    HostLink::printf(HostLink::Channel::Stat,
+        "proc snap=%u pid=%d ppid=%d state=%s cpu_us=%llu virt_kb=%u res_kb=%u shared_kb=%u fds=%u bin=%s",
+        snapshot, pid, ppid, state, PIT::cycles_to_us(cpu_cycles), bin_path ? memtree.get_total_size() / 1024 : 0,
+        resident * (PAGE_SIZE / 1024), shared * (PAGE_SIZE / 1024), num_fds,
+        bin_path ? bin_path : kernel_name ? kernel_name : "[kernel]");
 }
 
 void Process::update_pte(uint pte, uint frame_id, uint flags, bool update_cache) const

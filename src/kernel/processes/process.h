@@ -144,6 +144,8 @@ public:
 	uint free_bytes = 0;
 
 	char* bin_path = nullptr;
+	const char* kernel_name = nullptr; // What this process does, for kernel processes only
+	uint64_t cpu_cycles = 0; // CPU time used, updated by Scheduler::account_cpu_time
 	cpu_state_t cpu_state{}; // Registers
 	cpu_state_t k_cpu_state{}; // Syscall handler registers
 	stack_state_t stack_state{}; // Execution context
@@ -325,6 +327,9 @@ public:
 	int pipe(int pipefd[2]);
 
 	int chdir(const char* path);
+
+	// Writes details about the process to the host
+	void send_stats(uint snapshot, const char* state) const;
 
 	[[nodiscard]]
 	int isatty(int fd) const;

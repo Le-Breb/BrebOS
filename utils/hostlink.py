@@ -2,12 +2,14 @@
 """
 Read what the BrebOS kernel sends to the host (see src/kernel/misc/HostLink.h).
 
-QEMU backs the guest RAM with a file, in which the kernel keeps a ring buffer of text lines:
+QEMU backs the guest RAM with a file, in which the kernel keeps ring buffers of text lines:
     @<channel> <uptime ms> <payload>
+Channels: con (console text), sys (kernel events), proc (process events), stat (periodic snapshots, see dashboard.py).
 Reading never disturbs the guest, and works after it crashed. Several readers can run at the same time.
 
 Usage:
-    hostlink.py log [-f] [-c CHANNEL]   print the lines (-f: keep following, -c: only this channel, repeatable)
+    hostlink.py log [-f] [-c CHANNEL]   print the lines (-f: keep following, -c: only this channel, repeatable.
+                                        Default: all but stat)
     hostlink.py screen                  print the text currently on screen
 
 Reads the VM started by vm.py, or the one started by `make run` with --run.
@@ -15,6 +17,7 @@ Reads the VM started by vm.py, or the one started by `make run` with --run.
 
 import argparse
 import hashlib
+import heapq
 import mmap
 import os
 import re
@@ -29,10 +32,10 @@ STATE_DIR = os.environ.get("BREBOS_VM_DIR", os.path.join(ROOT, "build", "vm"))
 VM_RAM = f"/dev/shm/brebos-vm-{hashlib.sha1(os.path.abspath(STATE_DIR).encode()).hexdigest()[:8]}.ram"
 RUN_RAM = "/dev/shm/brebos-run.ram"  # Keep in sync with RUN_RAM in the Makefile
 
-# Layout of HostLink::Ring
+# Layout of HostLink::RingHeader
 MAGIC = b"BREBLINK"
 PAGE_SIZE = 4096
-HEADER = struct.Struct("<8sIIII")  # magic, size, boot_id, head, tail
+HEADER = struct.Struct("<8sIIII8s")  # magic, size, boot_id, head, tail, name
 DATA_OFFSET = PAGE_SIZE
 KERNEL_START, KERNEL_MAX_END = 0x100000, 0x400000
 
@@ -56,6 +59,15 @@ class Line(NamedTuple):
         """Payload without escape sequences"""
         return ESCAPE.sub(lambda m: chr(int(m[1], 16)) if m[1] else "\n" if m[2] else "\\", self.payload)
 
+    def fields(self):
+        """Splits "<kind> key=value..." payloads. bin is always the last key, as it may contain spaces"""
+        kind, _, rest = self.payload.partition(" ")
+        rest, has_bin, binary = rest.partition("bin=")
+        fields = dict(field.split("=", 1) for field in rest.split())
+        if has_bin:
+            fields["bin"] = binary
+        return kind, fields
+
 
 def parse(data):
     lines = []
@@ -69,7 +81,8 @@ def parse(data):
 class Reader:
     """Reads the lines sent since the last call to read(), or since the boot for the first one"""
 
-    def __init__(self, path=VM_RAM):
+    def __init__(self, path=VM_RAM, name="main"):
+        self.name = name.encode()
         with open(path, "rb") as f:
             self.ram = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
         self.ring = None
@@ -77,14 +90,17 @@ class Reader:
         self.pos = 0
         self.lost = 0  # Bytes overwritten before they could be read
 
+    def _is_ring(self, page):
+        magic, *_, name = HEADER.unpack_from(self.ram, page)
+        return magic == MAGIC and name.rstrip(b"\0") == self.name
+
     def _header(self):
         """Returns size, boot_id, head, tail, or None if the kernel has not started yet"""
-        if self.ring is None or self.ram[self.ring:self.ring + len(MAGIC)] != MAGIC:
-            self.ring = next((page for page in range(KERNEL_START, KERNEL_MAX_END, PAGE_SIZE)
-                              if self.ram[page:page + len(MAGIC)] == MAGIC), None)
+        if self.ring is None or not self._is_ring(self.ring):
+            self.ring = next(filter(self._is_ring, range(KERNEL_START, KERNEL_MAX_END, PAGE_SIZE)), None)
             if self.ring is None:
                 return None
-        return HEADER.unpack_from(self.ram, self.ring)[1:]
+        return HEADER.unpack_from(self.ram, self.ring)[1:5]
 
     def read(self):
         return parse(self.read_bytes())
@@ -180,12 +196,15 @@ def screen_text(path=VM_RAM):
 
 
 def cmd_log(args, path):
-    reader = Reader(path)
+    readers = [Reader(path)]
+    if "stat" in (args.channel or []):
+        readers.append(Reader(path, "stat"))
     while True:
-        for line in reader.read():
+        for line in heapq.merge(*(reader.read() for reader in readers), key=lambda l: l.ms):
             if not args.channel or line.channel in args.channel:
                 print(line, flush=args.follow)
-        warn_lost(reader)
+        for reader in readers:
+            warn_lost(reader)
         if not args.follow:
             break
         time.sleep(0.05)  # Writes to the guest RAM cannot be waited for

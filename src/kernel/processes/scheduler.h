@@ -72,6 +72,11 @@ private:
 	static uint io_deadline; // Tick at which io_sleeper is woken up even if its I/O did not complete
 
 	/** Puts the process at the front of the ready queue back at its end */
+	static uint64_t last_reschedule; // TSC value
+	static uint64_t idle_cycles;
+
+	static const char* get_state_name(const Process& p);
+
 	static void rotate_ready_queue();
 
 	static Process* load_process(const char* path, pid_t pid, pid_t ppid, int argc, const char** argv, const char** envp);
@@ -169,7 +174,13 @@ public:
 	 * Starts a kernel process
 	 * @param eip address of the function to call
 	 */
-	static void start_kernel_process(void* eip);
+	static void start_kernel_process(void* eip, const char* name);
+
+	// Charges the time elapsed since the last call to the running process, or to idle time if there is none
+	static void account_cpu_time();
+
+	// Sends the state of all processes to the host. Must be called from the kernel section
+	static void send_stats(uint snapshot);
 
 	static pid_t get_free_pid();
 

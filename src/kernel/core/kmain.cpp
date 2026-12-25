@@ -11,6 +11,7 @@
 #include "../network/Network.h"
 #include "../utils/profiling.h"
 #include "../misc/HostLink.h"
+#include "../misc/Stats.h"
 
 #define FPS 50
 
@@ -68,7 +69,7 @@ extern "C" int kmain(uint ebx) // Ebx contains GRUB's multiboot2 structure point
     FLUSHED_FB_OK_OP("Activating preemptive scheduling\n", Scheduler::init());
 
     // Start refreshing the display every frame
-    Scheduler::start_kernel_process((void*)FB::refresh_loop);
+    Scheduler::start_kernel_process((void*)FB::refresh_loop, "[display]");
 
     FB_OK_OP("Discovering PCI devices\n", PCI::checkAllBuses());
 
@@ -79,7 +80,8 @@ extern "C" int kmain(uint ebx) // Ebx contains GRUB's multiboot2 structure point
     //FB_OK_OP("Initialize network card and stack\n", Network::init());
 
     FB_OK_OP("Initializing Virtual File System\n", VFS::init());
-    Scheduler::start_kernel_process((void*)Memory::sync);
+    Scheduler::start_kernel_process((void*)Memory::sync, "[sync]");
+    Scheduler::start_kernel_process((void*)Stats::run, "[stats]");
 
     // Network::run();
 

@@ -9,7 +9,9 @@
 
 #define COMPILER_BARRIER() __asm__ volatile("" : : : "memory")
 
-alignas(4096) HostLink::Ring HostLink::ring;
+HostLink::Ring<HostLink::MAIN_RING_SIZE> HostLink::main_ring;
+HostLink::Ring<HostLink::STAT_RING_SIZE> HostLink::stat_ring;
+HostLink::RingHeader* HostLink::ring = nullptr;
 uint HostLink::write_pos = 0;
 char HostLink::console_buf[CONSOLE_BUF_SIZE];
 uint HostLink::console_len = 0;
@@ -34,33 +36,42 @@ namespace
         {
             case HostLink::Channel::Console: return "con";
             case HostLink::Channel::System: return "sys";
+            case HostLink::Channel::Process: return "proc";
+            case HostLink::Channel::Stat: return "stat";
         }
         return "?";
     }
 }
 
-void HostLink::init()
+void HostLink::init_ring(RingHeader& header, const char* name, uint size)
 {
-    ring.size = RING_SIZE;
-    ring.boot_id = (uint32_t)System::rdtsc();
+    header.size = size;
+    header.boot_id = (uint32_t)System::rdtsc();
+    strcpy(header.name, name);
     COMPILER_BARRIER();
     // Written last: the host only looks at the ring once the magic is there. Not a single literal, so that the magic
     // cannot be found elsewhere in the kernel image
-    memcpy(ring.magic, "BREB", 4);
-    memcpy(ring.magic + 4, "LINK", 4);
+    memcpy(header.magic, "BREB", 4);
+    memcpy(header.magic + 4, "LINK", 4);
+}
+
+void HostLink::init()
+{
+    init_ring(main_ring.header, "main", MAIN_RING_SIZE);
+    init_ring(stat_ring.header, "stat", STAT_RING_SIZE);
 
     printf(Channel::System, "boot");
 }
 
 void HostLink::put_raw(char c)
 {
-    ring.data[write_pos++ % RING_SIZE] = c;
+    ((char*)(ring + 1))[write_pos++ % ring->size] = c;
 }
 
 void HostLink::put_escaped(char c)
 {
     // Leave room for the longest escape sequence and the final line break
-    if (write_pos - ring.head > MAX_LINE - 5)
+    if (write_pos - ring->head > MAX_LINE - 5)
         return;
 
     if (c == '\\')
@@ -87,11 +98,12 @@ void HostLink::put_escaped(char c)
 
 void HostLink::begin_line(Channel channel)
 {
-    write_pos = ring.head;
+    ring = channel == Channel::Stat ? &stat_ring.header : &main_ring.header;
+    write_pos = ring->head;
 
     // Tell the host what is about to be overwritten before doing it
-    if (const uint max_end = write_pos + MAX_LINE; max_end - ring.tail > RING_SIZE)
-        ring.tail = max_end - RING_SIZE;
+    if (const uint max_end = write_pos + MAX_LINE; max_end - ring->tail > ring->size)
+        ring->tail = max_end - ring->size;
     COMPILER_BARRIER();
 
     put_raw('@');
@@ -114,7 +126,7 @@ void HostLink::end_line()
 {
     put_raw('\n');
     COMPILER_BARRIER();
-    ring.head = write_pos;
+    ring->head = write_pos;
 }
 
 void HostLink::printf_char(char c, int* count)

@@ -1,4 +1,5 @@
 #include "scheduler.h"
+#include "../misc/HostLink.h"
 
 #include "ELFLoader.h"
 #include "../core/PIT.h"
@@ -26,6 +27,8 @@ bool Scheduler::critical_section_preempt_exit = false;
 Process* Scheduler::io_sleeper = nullptr;
 const volatile uint8_t* Scheduler::io_done = nullptr;
 uint Scheduler::io_deadline = 0;
+uint64_t Scheduler::last_reschedule = 0;
+uint64_t Scheduler::idle_cycles = 0;
 
 /**
  * Switch to a new stack anc all a function (taking a process as parameter)
@@ -88,6 +91,7 @@ Process* Scheduler::get_next_process()
             if (proc->exec_running())
             {
                 auto replacement = proc->exec_replacement;
+                replacement->cpu_cycles = proc->cpu_cycles;
                 proc->terminate_with_value(0);
                 relinquish_first_ready_process();
                 processes[proc->pid] = replacement;
@@ -131,6 +135,10 @@ void Scheduler::relinquish_first_ready_process()
     // Do not dequeue to prevent from excluding the exec replacement from the ready queue
     if (!(proc->flags & P_EXEC))
         ready_queue->dequeue();
+
+    if (!(proc->flags & P_EXEC))
+        HostLink::printf(HostLink::Channel::Process, "exit pid=%d status=%d cpu_us=%llu", pid, proc->ret_status,
+                         PIT::cycles_to_us(proc->cpu_cycles));
 
     proc->release();
 
@@ -203,6 +211,7 @@ bool Scheduler::execve(Process* p, const char* path, int argc, const char** argv
         return false;
     p->execve_transfer(proc);
     p->set_flag(P_EXEC);
+    HostLink::printf(HostLink::Channel::Process, "exec pid=%d bin=%s", p->pid, proc->bin_path);
 
     return true;
 }
@@ -419,6 +428,7 @@ int Scheduler::exec(const char* path, pid_t ppid, int argc, const char** argv, c
 
     processes[proc->pid] = proc;
     set_process_ready(proc);
+    HostLink::printf(HostLink::Channel::Process, "exec pid=%d bin=%s", proc->pid, proc->bin_path);
 
     return proc->pid;
 }
@@ -471,6 +481,7 @@ void Scheduler::init()
     processes_to_free = new list<Process*>();
 
     set_process_ready(Memory::kernel_process);
+    last_reschedule = System::rdtsc();
 
     PIC::enable_preemptive_scheduling();
 }
@@ -837,7 +848,53 @@ void Scheduler::set_process_asleep(Process* p, uint duration)
     preemption_lock = was_locked;
 }
 
-void Scheduler::start_kernel_process(void* eip)
+void Scheduler::account_cpu_time()
+{
+    const uint64_t now = System::rdtsc();
+    Process* p = get_running_process();
+    (p ? p->cpu_cycles : idle_cycles) += now - last_reschedule;
+    last_reschedule = now;
+}
+
+const char* Scheduler::get_state_name(const Process& p)
+{
+    if (p.is_terminated())
+        return "zombie";
+    if (&p == Memory::kernel_process) // Only runs during the initialization
+        return "stopped";
+    if (p.pid == running_process)
+        return "running";
+    if (&p == io_sleeper)
+        return "disk";
+    if (p.is_waiting_key())
+        return "key";
+    if (p.is_waiting_program())
+        return "child";
+    if (p.is_waiting_rw())
+        return "pipe";
+    if (p.is_sleeping())
+        return "sleep";
+    if (p.flags & P_WAITING_KERNEL_SECTION)
+        return "lock";
+    return "ready";
+}
+
+void Scheduler::send_stats(uint snapshot)
+{
+    uint count = 0;
+    for (const Process* p : processes)
+        count += p != nullptr;
+
+    // Tells the host how many process lines belong to this snapshot
+    HostLink::printf(HostLink::Channel::Stat, "cpu snap=%u procs=%u uptime_us=%llu idle_us=%llu", snapshot, count,
+                     PIT::cycles_to_us(System::rdtsc()), PIT::cycles_to_us(idle_cycles));
+
+    for (const Process* p : processes)
+        if (p)
+            p->send_stats(snapshot, get_state_name(*p));
+}
+
+void Scheduler::start_kernel_process(void* eip, const char* name)
 {
     auto pid = get_free_pid();
     if (pid == MAX_PROCESSES)
@@ -852,6 +909,8 @@ void Scheduler::start_kernel_process(void* eip)
     // Create process
     auto p = new Process(nullptr, 0, Memory::page_tables, Memory::pdt, &stack_state,
                          2, pid, pid, k_stack_top);
+
+    p->kernel_name = name;
 
     // Setup process to mimic kernel_process
     p->lowest_free_pe = Memory::kernel_process->lowest_free_pe;

@@ -110,6 +110,8 @@ void Interrupts::interrupt_timer(uint kesp, cpu_state_t* cpu_state, stack_state_
 [[noreturn]]
 void Interrupts::reschedule(uint kesp, cpu_state_t* cpu_state, stack_state_t* stack_state)
 {
+	Scheduler::account_cpu_time();
+
 	Process* p = Scheduler::get_running_process();
 
 	if (p)

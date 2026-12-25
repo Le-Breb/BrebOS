@@ -58,6 +58,8 @@ public:
 	static void sleep(uint ms);
 
 	static void spin_sleep(uint us);
+
+	static uint64_t cycles_to_us(uint64_t cycles) { return cycles / tsc_ticks_per_us; }
 };
 
 
