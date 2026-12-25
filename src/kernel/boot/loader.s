@@ -22,8 +22,6 @@ CHECKSUM        equ -(MAGIC_NUMBER + I386 + (header_end - multiboot_header_start
 
 KERNEL_VIRTUAL_BASE equ 0xC0000000  ; the virtual address where the kernel is loaded
 
-VGA_TEXT_BUFFER equ 0x000B8000      ; the physical address of the VGA text buffer
-
 %define SCREEN_WIDTH_VAL  1024
 %define SCREEN_HEIGHT_VAL 768
 %define SCREEN_DEPTH_VAL  32
@@ -113,8 +111,8 @@ _start:
     ; First address to map is address 0.
     mov esi, 0
 
-    ; Map 1023 pages. The 1024th will be the VGA text buffer.
-    mov ecx, 1023
+    ; Go through the whole page table, unless the kernel ends before
+    mov ecx, 1024
 
 map_pages:
     ; Only map the kernel.
@@ -138,9 +136,6 @@ skip_page:
     loop map_pages
 
 done_mapping:
-    ; Map VGA video memory to 0xC03FF000 as "present, writable".
-    mov dword [boot_page_table1 - KERNEL_VIRTUAL_BASE + 1023 * 4], VGA_TEXT_BUFFER | 0x003
-
     ; The page table is used at both page directory entry 0 (virtually from 0x0
     ; to 0x3FFFFF) (thus identity mapping the kernel) and page directory entry
     ; 768 (virtually from 0xC0000000 to 0xC03FFFFF) (thus mapping it in the

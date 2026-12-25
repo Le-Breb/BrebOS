@@ -192,7 +192,7 @@ namespace Memory
         uint new_page_frame_id = PDT_ENTRIES + 769;
         uint new_page_phys_addr = FRAME_ID_ADDR(new_page_frame_id);
 
-        // Map it in entry 1022 of asm pt (1023 is taken by VGA buffer)
+        // Map it in entry 1022 of asm pt
         if (asm_pt1->entries[1022])
             irrecoverable_error("Not enough space to initialize memory, kernel is too large");
 
