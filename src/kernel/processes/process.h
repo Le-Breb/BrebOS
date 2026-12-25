@@ -31,6 +31,8 @@
 #define P_EXEC 64
 // Process is waiting after calling read or write (typically for pipes)
 #define P_WAITING_RW 128
+// Process is waiting for the kernel section, held by a process sleeping until an I/O completes
+#define P_WAITING_KERNEL_SECTION 256
 
 #define INIT_ERR_RET_VAL 127
 

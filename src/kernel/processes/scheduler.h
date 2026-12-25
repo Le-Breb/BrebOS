@@ -65,6 +65,15 @@ private:
 
 	static void* idle_stack_top;
 
+	// Process sleeping in the kernel section until an I/O completes, nullptr if none. It still owns the section: other
+	// processes can run, but not enter it
+	static Process* io_sleeper;
+	static const volatile uint8_t* io_done; // Set by the interrupt handler io_sleeper waits for
+	static uint io_deadline; // Tick at which io_sleeper is woken up even if its I/O did not complete
+
+	/** Puts the process at the front of the ready queue back at its end */
+	static void rotate_ready_queue();
+
 	static Process* load_process(const char* path, pid_t pid, pid_t ppid, int argc, const char** argv, const char** envp);
 
 	static void wake_up_process_parent(pid_t process_pid);
@@ -175,6 +184,31 @@ public:
 	[[noreturn]]
 	static void resume_syscall_handler(Process* p);
 
+	/**
+	 * Locks preemption, after having waited for the process sleeping in the kernel section to leave it, if any.
+	 * @return previous value of preemption_lock, to be restored to leave the section
+	 */
+	static bool enter_kernel_section();
+
+	/**
+	 * @return whether the current code can call io_sleep: it must be in the kernel section, and run on the stack of the
+	 * running process (as opposed to the one shared by all processes when they get resumed)
+	 */
+	[[nodiscard]]
+	static bool can_io_sleep();
+
+	/**
+	 * Makes the running process sleep until an I/O completes, without leaving the kernel section: syscalls are not
+	 * concurrency-proof, so other processes only run until they need to enter it.
+	 * @param done set to a non-zero value by an interrupt handler upon completion
+	 * @param timeout_ms maximum sleep duration
+	 */
+	static void io_sleep(const volatile uint8_t& done, uint timeout_ms);
+
+	/** @return whether a process is in io_sleep and should now be resumed */
+	[[nodiscard]]
+	static bool is_io_sleep_over();
+
 	static void do_rw_wait(pid_t process_pid, int fd);
 
 	static void wake_up_rw_waiting_processes(int waited_fd, int waiting_fd);
@@ -202,7 +236,7 @@ class SyscallLikeSection
 public:
 	SyscallLikeSection()
 	{
-		Scheduler::preemption_lock = true;
+		Scheduler::enter_kernel_section();
 		Interrupts::enable_asm();
 	}
 

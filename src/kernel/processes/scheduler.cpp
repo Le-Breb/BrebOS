@@ -23,6 +23,9 @@ void* Scheduler::idle_stack_top = nullptr;
 pid_t Scheduler::init_pid = 0;
 bool Scheduler::preemption_lock = false;
 bool Scheduler::critical_section_preempt_exit = false;
+Process* Scheduler::io_sleeper = nullptr;
+const volatile uint8_t* Scheduler::io_done = nullptr;
+uint Scheduler::io_deadline = 0;
 
 /**
  * Switch to a new stack anc all a function (taking a process as parameter)
@@ -37,18 +40,40 @@ Process* Scheduler::get_next_process()
     Process* p = nullptr;
     running_process = MAX_PROCESSES;
 
+    // The kernel section owner goes first, as others may be waiting for it. Its quantum does not matter
+    if (is_io_sleep_over())
+    {
+        p = io_sleeper;
+        while (ready_queue->getFirst() != p->pid)
+            rotate_ready_queue();
+        io_sleeper = nullptr;
+        preemption_lock = true; // Back in the kernel section
+        running_process = p->pid;
+        return p;
+    }
+
+    // Number of processes in a row, at the end of the queue, that can't run until io_sleeper leaves the kernel section
+    size_t num_blocked = 0;
+
     // Find next process to execute
     while (p == nullptr)
     {
         // Nothing to run
-        if (ready_queue->empty())
+        if (num_blocked == ready_queue->getCount())
             return nullptr;
 
         // Get process
         pid_t pid = running_process = ready_queue->getFirst();
         Process* proc = processes[pid];
 
-        if (proc->is_terminated())
+        // Terminating or replacing a process, as well as writing to its memory, require the kernel section
+        if (io_sleeper && (proc == io_sleeper || proc->is_terminated() || proc->exec_running() ||
+            proc->flags & P_WAITING_KERNEL_SECTION || proc->values_to_write.size()))
+        {
+            rotate_ready_queue();
+            num_blocked++;
+        }
+        else if (proc->is_terminated())
             relinquish_first_ready_process();
         else if (proc->is_waiting_key())
             set_first_ready_process_asleep_waiting_key_press();
@@ -74,17 +99,28 @@ Process* Scheduler::get_next_process()
             {
                 p = proc;
                 p->quantum -= CLOCK_TICK_MS;
+
+                if (p->flags & P_WAITING_KERNEL_SECTION)
+                {
+                    p->flags &= ~P_WAITING_KERNEL_SECTION;
+                    preemption_lock = true; // The section is free, p enters it. See enter_kernel_section
+                }
             }
             else
             {
-                ready_queue->dequeue();
-                ready_queue->enqueue(proc->get_pid());
+                rotate_ready_queue();
                 RESET_QUANTUM(proc);
+                num_blocked = 0; // Blocked processes are not at the end of the queue anymore
             }
         }
     }
 
     return p;
+}
+
+void Scheduler::rotate_ready_queue()
+{
+    ready_queue->enqueue(ready_queue->dequeue());
 }
 
 void Scheduler::relinquish_first_ready_process()
@@ -204,6 +240,56 @@ void Scheduler::resume_syscall_handler(Process* p)
     Interrupts::resume_syscall_handler_asm(&p->k_cpu_state, &p->k_stack_state);
 }
 
+bool Scheduler::enter_kernel_section()
+{
+    const bool was_locked = preemption_lock;
+
+    // Locking first prevents any process from starting an I/O sleep after the check
+    preemption_lock = true;
+    __asm__ volatile("" : : : "memory");
+    if (io_sleeper)
+    {
+        get_running_process()->set_flag(P_WAITING_KERNEL_SECTION);
+        critical_section_preempt_exit = true;
+        TRIGGER_TIMER_INTERRUPT
+        // get_next_process locked preemption again before resuming us
+    }
+
+    return was_locked;
+}
+
+bool Scheduler::can_io_sleep()
+{
+    const auto stack_page = ADDR_PAGE((uint)__builtin_frame_address(0));
+    return preemption_lock && get_running_process() && stack_page != ADDR_PAGE((uint)stack_switch_stack_top) &&
+        !System::irrecoverable_error_happened;
+}
+
+void Scheduler::io_sleep(const volatile uint8_t& done, uint timeout_ms)
+{
+    // The completion interrupt must not fire between the check and the sleep
+    const bool interrupts_were_enabled = Interrupts::are_enabled();
+    Interrupts::disable_asm();
+
+    if (!done)
+    {
+        io_done = &done;
+        io_deadline = PIT::get_tick() + timeout_ms / CLOCK_TICK_MS + 1;
+        io_sleeper = get_running_process();
+        critical_section_preempt_exit = true;
+        TRIGGER_TIMER_INTERRUPT
+        // get_next_process locked preemption again before resuming us
+    }
+
+    if (interrupts_were_enabled)
+        Interrupts::enable_asm();
+}
+
+bool Scheduler::is_io_sleep_over()
+{
+    return io_sleeper && (*io_done || PIT::get_tick() >= io_deadline);
+}
+
 void Scheduler::do_rw_wait(pid_t process_pid, int fd)
 {
     processes_waiting_for_rw->add({process_pid, fd});
@@ -212,8 +298,8 @@ void Scheduler::do_rw_wait(pid_t process_pid, int fd)
     critical_section_preempt_exit = true;
     TRIGGER_TIMER_INTERRUPT
 
-    // We are back in the syscall, but interrupt_timer released the lock
-    preemption_lock = true;
+    // We are back in the syscall, but reschedule released the lock
+    enter_kernel_section();
 }
 
 void Scheduler::wake_up_rw_waiting_processes(int waited_fd, int waiting_fd)
@@ -258,8 +344,11 @@ Memory::page_table_t* Scheduler::get_current_page_tables()
 [[noreturn]]
 void Scheduler::schedule()
 {
-    delete_exec_processes();
-    gc_processes();
+    if (!io_sleeper) // Freeing processes requires the kernel section
+    {
+        delete_exec_processes();
+        gc_processes();
+    }
     // Wake up processes that have been sleeping enough
     check_for_processes_to_wake_up();
 
@@ -267,7 +356,7 @@ void Scheduler::schedule()
 
     if (p == nullptr)
     {
-        if (waiting_queue->empty() && sleeping_processes->empty())
+        if (waiting_queue->empty() && sleeping_processes->empty() && ready_queue->empty())
             System::shutdown();
         else
         {
@@ -527,7 +616,8 @@ void Scheduler::wake_up_process_parent(pid_t process_pid)
 
 bool Scheduler::signal_handling(Process* p)
 {
-    if (preemption_lock)
+    // If the kernel section is not free, signals will be handled next time p is resumed
+    if (preemption_lock || io_sleeper)
         return false;
     preemption_lock = true;
     const auto context = p->signals_contexts.peek();

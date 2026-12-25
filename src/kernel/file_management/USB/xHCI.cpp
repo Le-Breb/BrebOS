@@ -586,10 +586,15 @@ xhci_transfer_event_trb_t* xHCI::wait_for_transfer_event(uint32_t timeout_ms)
     // ** Important Assumption **
     //  - Only one transfer is in flight at a time, same assumption as send_command_trb()
     wait_depth++;
-    uint64_t sleep_passed = 0;
-    while (!transfer_irq_completed && sleep_passed <= timeout_ms * 1000) {
-        PIT::spin_sleep(10);
-        sleep_passed += 10;
+    if (Scheduler::can_io_sleep())
+        Scheduler::io_sleep(transfer_irq_completed, timeout_ms);
+    else // Typically during kernel initialization
+    {
+        uint64_t sleep_passed = 0;
+        while (!transfer_irq_completed && sleep_passed <= timeout_ms * 1000) {
+            PIT::spin_sleep(10);
+            sleep_passed += 10;
+        }
     }
 
     // Same last-resort ring check as send_command_trb()

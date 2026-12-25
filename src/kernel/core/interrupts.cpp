@@ -48,8 +48,12 @@ void Interrupts::page_fault_handler(const stack_state_t* stack_state)
 	__asm__ volatile("mov %%cr2, %0" : "=r"(addr)); // Get addr from CR2
 	bool write_access = stack_state->error_code & 2; // Check if the fault was caused by a write access
 
-	// If the fault is handled, then it's not an error, simpy return and resume execution.
+	// Address spaces and the page cache must not change under a process sleeping in the kernel section
+	const bool was_locked = Scheduler::enter_kernel_section();
 	const int signal = Memory::page_fault_handler(Scheduler::get_running_process(), addr, write_access);
+	Scheduler::preemption_lock = was_locked;
+
+	// If the fault is handled, then it's not an error, simpy return and resume execution.
 	if (!signal)
 		return;
 
@@ -193,8 +197,11 @@ void interrupt_handler(uint kesp, cpu_state_t cpu_state, uint interrupt, stack_s
 	// halted because all processes are waiting.
 	// We do not want to return from the interrupt handler as we have nowhere to return to, so we call the scheduler,
 	// which will run a process if one is ready, or halt if all processes are waiting, or shutdown if there is no more
-	// active processes
-	if (!Scheduler::get_running_process())
+	// active processes.
+	// Also call it if this interrupt completed the I/O a process sleeps on, so that disk accesses do not wait for the
+	// next tick. Kernel code is not interrupted for that: FB::flush does not support concurrent writes
+	const bool user_interrupted = stack_state.cs != 0x08;
+	if (!Scheduler::get_running_process() || (user_interrupted && Scheduler::is_io_sleep_over()))
 		Interrupts::reschedule(kesp, &cpu_state, &stack_state);
 }
 

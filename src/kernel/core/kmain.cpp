@@ -37,7 +37,6 @@ extern "C" bool fpu_init_asm_();
 // Todo: textual system to communicate with host
 // Todo: cache eviction
 // Todo: FAT per-inode cluster chain cache (like Linux fs/fat/cache.c): each read still re-walks the chain from the first cluster, in memory (4 MiB cold read ~0.9 s)
-// Todo: sleep until USB transfer completion instead of spinning in xHCI::wait_for_transfer_event (CPU busy and preemption locked during every disk read)
 extern "C" int kmain(uint ebx) // Ebx contains GRUB's multiboot2 structure pointer
 {
     Interrupts::disable_asm();

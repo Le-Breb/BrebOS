@@ -27,7 +27,7 @@ namespace Memory
         while (true)
         {
             PIT::sleep(1000);
-            Scheduler::preemption_lock = true;
+            Scheduler::enter_kernel_section();
 
             for (auto& inode : dirty_inodes)
             {
