@@ -48,7 +48,9 @@ static char *compress_str(char **str_arr)
 
 static void get_name_and_value(const char *s, char **name, char **value)
 {
-    char *equal_index = strstr(s, "=");
+#pragma region k_adapted // Added const
+    const char *equal_index = strstr(s, "=");
+#pragma endregion
     if (!equal_index)
         errx(1, "not a assign");
 

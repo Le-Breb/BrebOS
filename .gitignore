@@ -9,3 +9,4 @@ toolchain_sources/
 build/
 src/programs/*/Makefile
 src/programs/.clangd
+build.host/

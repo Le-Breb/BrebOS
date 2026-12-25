@@ -1,0 +1,32 @@
+# Builds 42sh with the host toolchain, for writing/debugging it on Linux: make -f Makefile.host
+# The BrebOS build uses ./Makefile, which is generated from ../program_Makefile
+
+EXEC_NAME = 42sh
+BUILD_DIR = build.host
+SRC = $(shell find . -name '*.cpp' | sed 's|^\./||')
+OBJECTS = $(SRC:%.cpp=$(BUILD_DIR)/%.o)
+
+CXX = g++
+CPPFLAGS = -I. -MMD -MP
+CXXFLAGS = -std=c++20 -Wall -Wextra -Werror -g
+ifdef RELEASE
+CXXFLAGS += -O3
+else
+CXXFLAGS += -O0
+endif
+
+all: $(BUILD_DIR)/$(EXEC_NAME)
+
+$(BUILD_DIR)/$(EXEC_NAME): $(OBJECTS)
+	$(CXX) $(LDFLAGS) $^ -o $@
+
+$(BUILD_DIR)/%.o: %.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
+
+clean:
+	rm -rf $(BUILD_DIR)
+
+-include $(OBJECTS:.o=.d)
+
+.PHONY: all clean
