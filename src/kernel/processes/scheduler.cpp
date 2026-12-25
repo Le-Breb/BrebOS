@@ -272,8 +272,7 @@ bool Scheduler::enter_kernel_section()
 bool Scheduler::can_io_sleep()
 {
     const auto stack_page = ADDR_PAGE((uint)__builtin_frame_address(0));
-    return preemption_lock && get_running_process() && stack_page != ADDR_PAGE((uint)stack_switch_stack_top) &&
-        !System::irrecoverable_error_happened;
+    return preemption_lock && get_running_process() && stack_page != ADDR_PAGE((uint)stack_switch_stack_top);
 }
 
 void Scheduler::io_sleep(const volatile uint8_t& done, uint timeout_ms)

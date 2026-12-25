@@ -9,8 +9,6 @@
 
 extern "C" uint is_running_in_qemu_asm();
 
-bool System::irrecoverable_error_happened = false;
-
 [[noreturn]] int System::shutdown()
 {
 #ifdef PROFILING
@@ -21,6 +19,11 @@ bool System::irrecoverable_error_happened = false;
 	Socket::close_all_connections();
 	Scheduler::shutdown();
 
+	power_off();
+}
+
+[[noreturn]] void System::power_off()
+{
 	if (is_running_in_qemu_asm())
 	{
 		outb(0x501, 0x31);

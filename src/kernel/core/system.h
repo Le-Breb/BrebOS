@@ -8,10 +8,14 @@ public:
 	[[noreturn]]
 	static int shutdown();
 
+	/**
+	 * Powers the machine off right away, without any cleanup
+	 */
+	[[noreturn]]
+	static void power_off();
+
 	[[nodiscard]]
 	static uint64_t rdtsc();
-
-	static bool irrecoverable_error_happened;
 };
 
 #endif //INCLUDE_SYSTEM_H

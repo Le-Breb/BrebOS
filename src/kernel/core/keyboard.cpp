@@ -2,7 +2,6 @@
 
 #include "fb.h"
 #include "interrupts.h"
-#include "system.h"
 #include "../processes/scheduler.h"
 #include "IO.h"
 
@@ -59,10 +58,6 @@ unsigned char Keyboard::read_scan_code()
 
 void Keyboard::handle_char(unsigned char c)
 {
-    // When a fatal error occurs, the system shuts down whenever a key is pressed
-    if (System::irrecoverable_error_happened)
-        System::shutdown();
-
     //printf("%d\n", c);
     if (c < 128)
     {
@@ -161,6 +156,24 @@ void Keyboard::handle_char(unsigned char c)
         ctrl_hold = false;
     else if (c == LEFT_SHIFT_RELEASED || c == RIGHT_SHIFT_RELEASED)
         shift_hold = false;
+}
+
+void Keyboard::poll_key_press()
+{
+    while (true)
+    {
+        const unsigned char status = inb(KBD_STATUS_PORT);
+        if (!(status & KBD_STATUS_OUTPUT_FULL))
+        {
+            __asm__ volatile("pause");
+            continue;
+        }
+
+        // Ignore key releases, typically the one of the key that caused the error
+        const unsigned char scan_code = read_scan_code();
+        if (!(status & KBD_STATUS_MOUSE_DATA) && scan_code < 128)
+            return;
+    }
 }
 
 void Keyboard::interrupt_handler()

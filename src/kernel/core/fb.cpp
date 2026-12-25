@@ -7,6 +7,8 @@
 
 #include "memory/memory.h"
 #include "PIT.h"
+#include "interrupts.h"
+#include "keyboard.h"
 #include "system.h"
 #include "../misc/debugcon.h"
 #include "../misc/HostLink.h"
@@ -1286,6 +1288,8 @@ int printf_warn(const char* format, ...)
 [[noreturn]]
 void irrecoverable_error_aux(const char* format, va_list list)
 {
+	Interrupts::disable_asm(); // Nothing else must run from now on
+
 	FB::fatal_error_decorator();
 	FB::putchar(' ');
 	kvprintf(format, output_funcs(kprintf_output), list);
@@ -1294,13 +1298,9 @@ void irrecoverable_error_aux(const char* format, va_list list)
 	FB::write("Press any key to continue...\n");
 	FB::flush();
 
-	System::irrecoverable_error_happened = true;
-
-	// Hang until a key is pressed and system is shut down
-	while (true)
-	{
-		__asm__ volatile("hlt");
-	}
+	// Skip System::shutdown, as its cleanup relies on a kernel state that can't be trusted anymore
+	Keyboard::poll_key_press();
+	System::power_off();
 }
 
 [[noreturn]]
