@@ -60,7 +60,7 @@ Make sure you have the following packages installed on you machine:
 - **grub-pc-bin** / **grub-common** | Bootloader and `grub-mkrescue`
 - **qemu-system-i386** | Emulator
 - **qemu-utils** | `qemu-img`, creates disk images
-- **dnsmasq** | DHCP server
+- **dnsmasq** | DHCP server (only for `make run-tap`)
 - **libgmp3-dev** | GCC build dependence
 - **libmpc-dev** | GCC build dependence
 - **libmpfr-dev** | GCC build dependence
@@ -95,7 +95,7 @@ RELEASE=1 make
 RELEASE=1 make run
 ```
 
-ℹ️ This will ask for elevated privileges, which are required for setting up NAT. ℹ️
+ℹ️ This does not require elevated privileges. See [Network](#network) for the alternative network setup, which does. ℹ️
 
 ## What can I do with BrebOS ❓
 
@@ -160,9 +160,18 @@ You can now run your program using `your_awesome_program_name` in BrebOS.
 
 ### Network
 
-If you have knowledge in networking, you can play with network stuff. VM uses NAT to talk with the outer world. For
-host-VM communication, host PC has IP 192.168.100.1, and the VM dynamically gets its IP from dnsmasq, a DHCP server
-running locally, which is automatically started when executing `make run`.
+If you have knowledge in networking, you can play with network stuff. There are two ways of connecting the VM:
+
+- `make run` uses QEMU's user networking: QEMU acts as a router and forwards the VM's traffic. It does not need any
+  setup nor privileges, but the host cannot reach the VM.
+- `make run-tap` uses a TAP interface and NAT to talk with the outer world. It gives full control over the network, but
+  asks for elevated privileges. For host-VM communication, host PC has IP 192.168.100.1, and the VM dynamically gets its
+  IP from dnsmasq, a DHCP server running locally, which is automatically started.
+
+In both cases, the traffic is saved in `vm_traffic.pcap`, which can be opened with Wireshark. To watch it live:
+```sh
+tail -f -c +1 vm_traffic.pcap | wireshark -k -i -
+```
 
 ## Features ⚙️
 

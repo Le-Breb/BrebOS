@@ -42,6 +42,10 @@ BUSYBOX_LIB=$(BUSYBOX_DIR)/0_lib/libbusybox.so.1.36.1
 # Force emulation with `make run QEMU_ACCEL="-accel tcg"` (e.g. to debug early boot or user programs)
 QEMU_ACCEL ?= -accel kvm -accel tcg -cpu max
 
+# Networking: `make run` uses QEMU's user networking (no root needed), `make run-tap` a TAP interface with NAT and DHCP
+NETDEV = user
+run-tap: NETDEV = tap,ifname=tap0,script=no,downscript=no
+
 # Guest RAM of `make run`, read by utils/hostlink.py --run
 RUN_RAM = /dev/shm/brebos-run.ram
 
@@ -107,7 +111,7 @@ GRUB_TIMEOUT=0
 FONT_FILE=Lat15-VGA16.psf
 FONT_OBJ= $(BUILD_DIR)/$(FONT_FILE:%.psf=%.o)
 
-.PHONY: libc libk programs
+.PHONY: libc libk programs run run-tap
 
 all: init $(OS_ISO) compilation_ended
 
@@ -243,12 +247,14 @@ $(BUSYBOX_DIR)/.config: $(BUSYBOX_PROGRAMS_LIST) $(BUSYBOX_BASELINE_CONFIG) util
 $(BUSYBOX_LIB): $(BUSYBOX_DIR)/.config
 	+$(MAKE) -C busybox ARCH=i386 CROSS_COMPILE=i686-brebos- CC=i686-brebos-gcc
 
-run: $(OS_ISO)
+run run-tap: $(OS_ISO)
 	@#	bochs -f bochsrc.txt -q
 	@mdeltree -i usb_disk.img ::/downloads/ # make sure downloads folder is cleanup up
 	@mmd -i usb_disk.img ::/downloads # Recreate it
-	@echo "$(CYAN)Initializing NAT$(WHITE)"
-	@sudo ./utils/net_setup.sh
+	@if [ $@ = run-tap ]; then \
+		echo "$(CYAN)Initializing NAT$(WHITE)"; \
+		sudo ./utils/net_setup.sh; \
+	fi
 	#qemu-system-i386 \
 #      -device isa-debug-exit \
 #      -drive if=none,id=bootdisk,file=disk_image2.img,format=raw \
@@ -267,7 +273,7 @@ run: $(OS_ISO)
 	qemu-system-i386 $(QEMU_ACCEL) \
       -device isa-debug-exit \
       -drive file=disk_image.img,format=raw,if=ide \
-      -netdev tap,id=net0,ifname=tap0,script=no,downscript=no \
+      -netdev $(NETDEV),id=net0 \
       -device e1000,netdev=net0 \
       -object filter-dump,id=dump0,netdev=net0,file=vm_traffic.pcap \
       -m 512M \
@@ -278,8 +284,10 @@ run: $(OS_ISO)
       -device usb-storage,bus=xhci.0,drive=usbstick,bootindex=1 \
       -trace "usb_xhci_*" -D qemu_trace.log \
 	   || true
-	@echo "$(CYAN)Restoring default network configuration...$(WHITE)"
-	@sudo ./utils/net_cleanup.sh
+	@if [ $@ = run-tap ]; then \
+		echo "$(CYAN)Restoring default network configuration...$(WHITE)"; \
+		sudo ./utils/net_cleanup.sh; \
+	fi
 	@echo "$(CYAN)Done$(WHITE)"
 ifdef PROFILING
 	@bash ./utils/run_prof.sh
