@@ -10,6 +10,7 @@ namespace InterruptNumber
     constexpr int TIMER          = 0x20;
     constexpr int KEYBOARD       = 0x21;
     constexpr int SYSCALL        = 0x80;
+    constexpr int RESCHEDULE     = 0x81; // Software only, see TRIGGER_TIMER_INTERRUPT
 }
 
 #endif //INCLUDE_INTERRUPT_NUMBERS_H

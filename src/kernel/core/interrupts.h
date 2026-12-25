@@ -4,9 +4,11 @@
 #include "PIC.h"
 #include "../utils/list.h"
 
+// Gives the CPU away. Does not go through the actual timer vector (0x20), as this is neither a clock tick nor an IRQ to
+// acknowledge
 #define TRIGGER_TIMER_INTERRUPT {if (Scheduler::preemption_lock && !Scheduler::critical_section_preempt_exit) \
 	{irrecoverable_error("%s:%d TRIGGER_TIMER_INTERRUPT called while preemption lock is on", __FILE__, __LINE__);}; \
-	PIC::enable_preemptive_scheduling(); ;__asm__ volatile("int $0x20");}
+	PIC::enable_preemptive_scheduling(); ;__asm__ volatile("int $0x81" : : : "memory");}
 
 struct cpu_state
 {
@@ -67,6 +69,12 @@ public:
 	 */
 	[[noreturn]]
 	static void interrupt_timer(uint kesp, cpu_state_t* cpu_state, stack_state_t* stack_state);
+
+	/**
+	 * Saves the state of the running process (if any) and calls the scheduler. See interrupt_timer for parameters
+	 */
+	[[noreturn]]
+	static void reschedule(uint kesp, cpu_state_t* cpu_state, stack_state_t* stack_state);
 
 	/**
 	 * Enables interrupts

@@ -98,6 +98,14 @@ void Interrupts::interrupt_timer(uint kesp, cpu_state_t* cpu_state, stack_state_
 	// Update time
 	PIT::ticks++;
 
+	PIC::acknowledge(InterruptNumber::TIMER);
+
+	reschedule(kesp, cpu_state, stack_state);
+}
+
+[[noreturn]]
+void Interrupts::reschedule(uint kesp, cpu_state_t* cpu_state, stack_state_t* stack_state)
+{
 	Process* p = Scheduler::get_running_process();
 
 	if (p)
@@ -134,9 +142,6 @@ void Interrupts::interrupt_timer(uint kesp, cpu_state_t* cpu_state, stack_state_
 		}
 	}
 
-
-	PIC::acknowledge(0x20);
-
 	if (!Scheduler::preemption_lock && Scheduler::critical_section_preempt_exit)
 		irrecoverable_error("critical_section_preempt_exit set while preemption_lock isn't");
 	if (Scheduler::preemption_lock && Scheduler::critical_section_preempt_exit)
@@ -164,6 +169,8 @@ void interrupt_handler(uint kesp, cpu_state_t cpu_state, uint interrupt, stack_s
 			break;
 		case InterruptNumber::TIMER:
 			Interrupts::interrupt_timer(kesp, &cpu_state, &stack_state);
+		case InterruptNumber::RESCHEDULE:
+			Interrupts::reschedule(kesp, &cpu_state, &stack_state);
 		case InterruptNumber::KEYBOARD:
 			Keyboard::interrupt_handler();
 			break;
@@ -184,11 +191,11 @@ void interrupt_handler(uint kesp, cpu_state_t cpu_state, uint interrupt, stack_s
 
 	// Handle the case where no process was running when the interrupt occurred. This typically happens when the CPU is
 	// halted because all processes are waiting.
-	// We do not want to return from the interrupt handler as we have nowhere to return to, so we trigger timer interrupt
-	// which will run a process if one is ready once schedule is executed, or halt if all processes are waiting,
-	// or shutdown if there is no more active processes
+	// We do not want to return from the interrupt handler as we have nowhere to return to, so we call the scheduler,
+	// which will run a process if one is ready, or halt if all processes are waiting, or shutdown if there is no more
+	// active processes
 	if (!Scheduler::get_running_process())
-		TRIGGER_TIMER_INTERRUPT
+		Interrupts::reschedule(kesp, &cpu_state, &stack_state);
 }
 
 void Interrupts::enable_asm()
