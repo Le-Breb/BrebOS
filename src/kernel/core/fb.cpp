@@ -1298,6 +1298,9 @@ void irrecoverable_error_aux(const char* format, va_list list)
 	FB::write("Press any key to continue...\n");
 	FB::flush();
 
+	HostLink::printf(HostLink::Channel::System, "panic");
+	debugcon_puts("PANIC\n");
+
 	// Skip System::shutdown, as its cleanup relies on a kernel state that can't be trusted anymore
 	Keyboard::poll_key_press();
 	System::power_off();

@@ -3,8 +3,8 @@
 Drive a headless BrebOS VM from the command line.
 
 The kernel writes "READY\\n" to the QEMU debug console (port 0xE9) whenever a process blocks waiting for a key press,
-i.e. when the system is idle and waiting for user input. Every command below that sends input blocks on that signal
-(select() on a FIFO, no polling) instead of sleeping for a fixed amount of time.
+i.e. when the system is idle and waiting for user input, and "PANIC\\n" when it hits a fatal error. Every command below
+that sends input blocks on those signals (select() on a FIFO, no polling) instead of sleeping for a fixed amount of time.
 
 Usage:
     vm.py start [--image stick.img]   boot the VM, return once the shell waits for input
@@ -45,6 +45,7 @@ LOG = os.path.join(STATE_DIR, "qemu.log")
 DEFAULT_SHOT = os.path.join(STATE_DIR, "screen.png")
 
 READY = b"READY\n"
+PANIC = b"PANIC\n"
 
 KEYS = {
     " ": "spc", "\n": "ret", "\t": "tab",
@@ -96,6 +97,7 @@ class Debugcon:
     def __init__(self):
         self.fd = os.open(DEBUGCON_OUT, os.O_RDONLY | os.O_NONBLOCK)
         self.buf = b""
+        self.panicked = False
 
     def drain(self):
         """Discards stale output, so the next wait only sees signals caused by the next input."""
@@ -107,8 +109,12 @@ class Debugcon:
         self.buf = b""
 
     def wait_ready(self, timeout):
+        """Returns False on timeout or kernel panic, see panicked"""
         deadline = time.monotonic() + timeout
         while READY not in self.buf:
+            if PANIC in self.buf:
+                self.panicked = True
+                return False
             remaining = deadline - time.monotonic()
             if remaining <= 0 or not select.select([self.fd], [], [], remaining)[0]:
                 return False
@@ -142,7 +148,8 @@ def send_keys(keys, timeout):
             con.drain()
             mon.cmd(f"sendkey {key}")
             if not con.wait_ready(timeout):
-                print(f"vm.py: timeout ({timeout}s) waiting for READY after key '{key}'", file=sys.stderr)
+                reason = "kernel panic" if con.panicked else f"timeout ({timeout}s) waiting for READY"
+                print(f"vm.py: {reason} after key '{key}'", file=sys.stderr)
                 return False
         return True
     finally:
@@ -234,7 +241,10 @@ def cmd_start(args):
 
     if not con.wait_ready(args.timeout):
         code = proc.poll()
-        reason = f"QEMU exited with {code}, see {LOG}" if code is not None else f"no READY within {args.timeout}s"
+        if code is not None:
+            reason = f"QEMU exited with {code}, see {LOG}"
+        else:
+            reason = "kernel panic" if con.panicked else f"no READY within {args.timeout}s"
         print(f"vm.py: boot failed: {reason}", file=sys.stderr)
         if args.shot is not None and code is None:
             screenshot(args.shot or DEFAULT_SHOT)
