@@ -9,6 +9,7 @@
 #include "PIT.h"
 #include "system.h"
 #include "../misc/debugcon.h"
+#include "../misc/HostLink.h"
 
 extern char _binary_Lat15_VGA16_psf_start[]; // NOLINT(*-reserved-identifier)
 
@@ -82,7 +83,7 @@ void FB::delchar()
     if (!caret_x && !caret_y)
         return;
     caret_x--;
-    putchar(' ');
+    draw_char(' ');
 	caret_x--;
 }
 
@@ -123,7 +124,13 @@ shadow_dst[px_x] = col;\
 }
 
 
-void FB::putchar(
+void FB::putchar(unsigned short int c)
+{
+	HostLink::console_putchar((char)c);
+	draw_char(c);
+}
+
+void FB::draw_char(
 	/* note that this is int, not char as it's a unicode character */
 	unsigned short int c)
 {
@@ -195,6 +202,8 @@ void FB::unlock_flushing()
 
 void FB::clear_screen()
 {
+	HostLink::console_putchar('\f');
+
     for (uint i = 0; i < shadow_lim; i++)
 	    fb_shadow[i] = {FG, BG, '\0'};
 
@@ -220,37 +229,37 @@ void FB::draw_fullscreen_message(const char* message, uint32_t fg, uint32_t bg)
 
 	caret_x = box_x;
 	caret_y = box_y;
-	putchar('+');
+	draw_char('+');
 	for (uint i = 0; i < box_w - 2; i++)
-		putchar('-');
-	putchar('+');
+		draw_char('-');
+	draw_char('+');
 
 	caret_x = box_x;
 	caret_y = box_y + 1;
-	putchar('|');
+	draw_char('|');
 	caret_x = box_x + box_w - 1;
-	putchar('|');
+	draw_char('|');
 
 	caret_x = box_x;
 	caret_y = box_y + 2;
-	putchar('|');
-	putchar(' ');
+	draw_char('|');
+	draw_char(' ');
 	write(message);
-	putchar(' ');
-	putchar('|');
+	draw_char(' ');
+	draw_char('|');
 
 	caret_x = box_x;
 	caret_y = box_y + 3;
-	putchar('|');
+	draw_char('|');
 	caret_x = box_x + box_w - 1;
-	putchar('|');
+	draw_char('|');
 
 	caret_x = box_x;
 	caret_y = box_y + 4;
-	putchar('+');
+	draw_char('+');
 	for (uint i = 0; i < box_w - 2; i++)
-		putchar('-');
-	putchar('+');
+		draw_char('-');
+	draw_char('+');
 
 	flush();
 }
@@ -405,7 +414,10 @@ void FB::refresh_loop()
 		if (flush())
 		{
 			if (ready_requested)
+			{
+				HostLink::printf(HostLink::Channel::System, "ready");
 				debugcon_puts("READY\n");
+			}
 		}
 		else if (ready_requested)
 			ready_signal_requested = true; // Flush skipped, retry on next frame
@@ -418,6 +430,8 @@ void FB::refresh_loop()
 
 bool FB::flush()
 {
+	HostLink::flush_console();
+
 	if (lock_flush)
 		return false;
 
@@ -603,6 +617,7 @@ void FB::init(uint fps)
 
     outb(FB_COMMAND_PORT, CURSOR_BEGIN_LINE); // set the cursor start line to 14 and enable cursor visibility
     outb(FB_DATA_PORT, 0x0E);*/
+	HostLink::printf(HostLink::Channel::System, "screen cols=%u rows=%u", characters_per_line, characters_per_col);
     clear_screen();
 }
 

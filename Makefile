@@ -42,6 +42,9 @@ BUSYBOX_LIB=$(BUSYBOX_DIR)/0_lib/libbusybox.so.1.36.1
 # Force emulation with `make run QEMU_ACCEL="-accel tcg"` (e.g. to debug early boot or user programs)
 QEMU_ACCEL ?= -accel kvm -accel tcg -cpu max
 
+# Guest RAM of `make run`, read by utils/hostlink.py --run
+RUN_RAM = /dev/shm/brebos-run.ram
+
 SRC=$(shell cd $(SRC_DIR)/kernel; find . -name '*.cpp' -o -name '*.s' | sed 's|^\./||')
 OBJECTS = $(patsubst %.cpp, $(KERNEL_BUILD_DIR)/%.o, $(filter %.cpp, $(SRC))) \
           $(patsubst %.s, $(KERNEL_BUILD_DIR)/%.o, $(filter %.s, $(SRC)))
@@ -261,6 +264,7 @@ run: $(OS_ISO)
 #	  -device usb-storage,bus=xhci.0,drive=usbstick \
 #	  -trace "usb_xhci_*" -D qemu_trace.log \
 #      || true
+	@rm -f $(RUN_RAM)
 	qemu-system-i386 $(QEMU_ACCEL) \
       -device isa-debug-exit \
       -drive file=disk_image.img,format=raw,if=ide \
@@ -268,6 +272,8 @@ run: $(OS_ISO)
       -device e1000,netdev=net0 \
       -object filter-dump,id=dump0,netdev=net0,file=vm_traffic.pcap \
       -m 512M \
+      -object memory-backend-file,id=ram,size=512M,mem-path=$(RUN_RAM),share=on \
+      -machine memory-backend=ram \
       -device qemu-xhci,id=xhci,p3=0 \
       -drive if=none,id=usbstick,file=stick.img,format=raw \
       -device usb-storage,bus=xhci.0,drive=usbstick,bootindex=1 \

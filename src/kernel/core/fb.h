@@ -88,6 +88,12 @@ class FB
 
     static void update_dirty_rect();
 
+    // putchar, without sending the character to the host
+    static void draw_char(unsigned short int c);
+
+    // Only erases on screen: use putchar('\b') to delete a character
+    static void delchar();
+
     static bool renders_same(const cell& a, const cell& b);
 
     /**
@@ -198,9 +204,6 @@ public:
     /** Scroll one line up  */
     static void scroll(uint n);
 
-    /** Delete a character */
-    static void delchar();
-
     /**
      * Updates the percentage displayed by the progress bar
      * @param new_percentage new percentage to display
@@ -290,4 +293,6 @@ __attribute__ ((format (printf, 1, 2))) int printf_warn(const char* format, ...)
 void irrecoverable_error_aux(const char* format, va_list list);
 
 int sprintf_aux(char* str, const char* format, va_list list);
+
+int kvprintf(const char* format, void (*output_char_func)(char, int*), void (*output_string_func)(const char*, int*), va_list list);
 #endif /* INCLUDE_FB_H */

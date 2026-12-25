@@ -12,10 +12,13 @@ Usage:
     vm.py type "ls /bin"              type a command + Enter, return once it completed
     vm.py type --no-enter "abc"       type text without pressing Enter
     vm.py key ctrl-c                  send raw QEMU key(s), wait for READY after each
+    vm.py screen                      print the text on screen (images are not included)
     vm.py shot [out.png]              screenshot (default: <state dir>/screen.png), prints its path
     vm.py stop                        quit the VM
 
-`type` and `key` take --shot [path] to screenshot once input has been processed.
+`type` and `key` print the text displayed in the meantime, including what scrolled off the screen (see hostlink.py for
+more). The guest RAM file is only removed by `stop`, so `screen` and hostlink.py still work after a crash.
+They take --shot [path] to screenshot once input has been processed.
 """
 
 import argparse
@@ -25,10 +28,15 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 
+import hostlink
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-STATE_DIR = os.environ.get("BREBOS_VM_DIR", os.path.join(ROOT, "build", "vm"))
+STATE_DIR = hostlink.STATE_DIR
+RAM = hostlink.VM_RAM
+RAM_SIZE = "512M"
 MONITOR = os.path.join(STATE_DIR, "monitor.sock")
 DEBUGCON = os.path.join(STATE_DIR, "debugcon")  # QEMU pipe chardev: writes to debugcon.out
 DEBUGCON_OUT = DEBUGCON + ".out"
@@ -141,6 +149,38 @@ def send_keys(keys, timeout):
         mon.close()
 
 
+def send_keys_and_print(keys, timeout):
+    """send_keys, then prints the text displayed in the meantime"""
+    reader = hostlink.Reader(RAM)
+    reader.read()
+    reader.lost = 0
+    chunks = []
+    done = threading.Event()
+
+    # Read along the way, as long outputs do not fit in the ring buffer
+    def follow():
+        finished = False
+        while not finished:
+            finished = done.wait(0.001)
+            if data := reader.read_bytes():
+                chunks.append(data)
+
+    thread = threading.Thread(target=follow)
+    thread.start()
+    try:
+        ok = send_keys(keys, timeout)
+    finally:
+        done.set()
+        thread.join()
+    hostlink.warn_lost(reader)
+    console = hostlink.Console()
+    for chunk in chunks:
+        for line in hostlink.parse(chunk):
+            console.feed(line)
+    print(console.text())
+    return ok
+
+
 def screenshot(path):
     path = os.path.abspath(path)
     mon = Monitor()
@@ -155,7 +195,7 @@ def cmd_start(args):
     if qemu_running():
         sys.exit("vm.py: VM already running (vm.py stop)")
     os.makedirs(STATE_DIR, exist_ok=True)
-    for p in (MONITOR, DEBUGCON_OUT, DEBUGCON + ".in"):
+    for p in (MONITOR, DEBUGCON_OUT, DEBUGCON + ".in", RAM):
         if os.path.exists(p):
             os.remove(p)
     os.mkfifo(DEBUGCON_OUT)
@@ -171,7 +211,10 @@ def cmd_start(args):
             "-chardev", f"pipe,id=dbgcon,path={DEBUGCON}", "-device", "isa-debugcon,chardev=dbgcon",
             "-drive", "file=disk_image.img,format=raw,if=ide,file.locking=off",
             "-netdev", "user,id=net0", "-device", "e1000,netdev=net0",
-            "-m", "512M", "-device", "qemu-xhci,id=xhci,p3=0",
+            "-m", RAM_SIZE,
+            "-object", f"memory-backend-file,id=ram,size={RAM_SIZE},mem-path={RAM},share=on",
+            "-machine", "memory-backend=ram",
+            "-device", "qemu-xhci,id=xhci,p3=0",
             "-drive", f"if=none,id=usbstick,file={args.image},format=raw,file.locking=off",
             "-device", "usb-storage,bus=xhci.0,drive=usbstick,bootindex=1",
             "-monitor", f"unix:{MONITOR},server,nowait"]
@@ -206,7 +249,7 @@ def cmd_type(args):
     keys = [char_to_key(c) for c in args.text]
     if not args.no_enter:
         keys.append("ret")
-    ok = send_keys(keys, args.timeout)
+    ok = send_keys_and_print(keys, args.timeout)
     if args.shot is not None:
         screenshot(args.shot or DEFAULT_SHOT)
     sys.exit(0 if ok else 1)
@@ -214,7 +257,7 @@ def cmd_type(args):
 
 def cmd_key(args):
     require_running()
-    ok = send_keys(args.keys, args.timeout)
+    ok = send_keys_and_print(args.keys, args.timeout)
     if args.shot is not None:
         screenshot(args.shot or DEFAULT_SHOT)
     sys.exit(0 if ok else 1)
@@ -223,6 +266,12 @@ def cmd_key(args):
 def cmd_shot(args):
     require_running()
     screenshot(args.path or DEFAULT_SHOT)
+
+
+def cmd_screen(_):
+    if not os.path.exists(RAM):
+        sys.exit("vm.py: VM is not running (vm.py start)")
+    print(hostlink.screen_text(RAM))
 
 
 def wait_exit(pid, timeout):
@@ -239,6 +288,8 @@ def wait_exit(pid, timeout):
 
 def cmd_stop(_):
     if not qemu_running():
+        if os.path.exists(RAM):
+            os.remove(RAM)
         print("not running")
         return
     with open(PIDFILE) as f:
@@ -261,6 +312,7 @@ def cmd_stop(_):
         if not wait_exit(pid, 5):
             sys.exit(f"vm.py: QEMU (pid {pid}) survived SIGKILL, keeping {PIDFILE}")
     os.remove(PIDFILE)
+    os.remove(RAM)
     print("stopped")
 
 
@@ -298,6 +350,9 @@ def main():
     p = sub.add_parser("shot")
     p.add_argument("path", nargs="?")
     p.set_defaults(func=cmd_shot)
+
+    p = sub.add_parser("screen")
+    p.set_defaults(func=cmd_screen)
 
     p = sub.add_parser("stop")
     p.set_defaults(func=cmd_stop)
