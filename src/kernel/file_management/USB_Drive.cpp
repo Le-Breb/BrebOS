@@ -5,7 +5,7 @@
 #include "USB/xHCI.h"
 #include "../utils/comparison.h"
 
-USB_Drive::USB_Drive(uint32_t block_size, dev_t dev, uint32_t total_size, usb_mass_storage_device* device) :
+USB_Drive::USB_Drive(uint32_t block_size, dev_t dev, uint64_t total_size, usb_mass_storage_device* device) :
     BlockDevice(block_size, dev, total_size,
                 min(xHCI::MAX_BULK_TRANSFER_LENGTH / block_size, SCSI::MAX_BLOCKS_PER_10_TRANSFER)),
     msd(device)

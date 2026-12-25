@@ -301,7 +301,7 @@ public:
 	int close(int fd);
 
 	[[nodiscard]]
-	int lseek(int fd, int offset, int whence) const;
+	off_t lseek(int fd, off_t offset, int whence) const;
 
 	[[nodiscard]]
 	int proc_to_sys_fd(int fd) const;

@@ -49,14 +49,14 @@ public:
 	virtual Result<SharedPointer<Dentry>> mkdir(SharedPointer<Dentry>& parent_dentry, const PathView::Component& entry_name);
 
 	virtual Status getdents(Inode* inode, void* buffer, size_t max_size, size_t* bytes_read,
-	                        uint& fd_off);
+	                        uint64_t& fd_off);
 
-	virtual Status load_file_to_buf(void* buf, Inode* inode, uint offset,
+	virtual Status load_file_to_buf(void* buf, Inode* inode, uint64_t offset,
 	                                uint length, uint& loaded_bytes) = 0;
 
-	virtual Status write_buf_to_file(Inode* inode, const void* buf, uint length, uint offset) = 0;
+	virtual Status write_buf_to_file(Inode* inode, const void* buf, uint length, uint64_t offset) = 0;
 
-	virtual Status resize(Inode* inode, uint new_size);
+	virtual Status resize(Inode* inode, uint64_t new_size);
 
 	[[nodiscard]]
 	virtual SharedPointer<Inode> get_root_node() = 0;

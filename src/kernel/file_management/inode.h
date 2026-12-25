@@ -21,7 +21,7 @@ public:
         BlockDev
     };
 
-    Inode(FS* fs, uint size, Type type, ino_t id, nlink_t nlink, uid_t uid, gid_t gid,
+    Inode(FS* fs, uint64_t size, Type type, ino_t id, nlink_t nlink, uid_t uid, gid_t gid,
           dev_t rdev, blkcnt_t blocks, time_t atime, time_t mtime, time_t ctime);
 
     enum CacheMark : uint { DIRTY = 0 };
@@ -36,7 +36,7 @@ public:
     RadixTree<Memory::cached_page> cached_pages;
 
     // Reads file content through the page cache, loading missing pages in it first.
-    Status read_cached(void* buf, uint offset, uint length);
+    Status read_cached(void* buf, uint64_t offset, uint length);
 
     /**
      * Gets a cached page, adding it to the cache if needed
@@ -54,10 +54,10 @@ public:
      * - pages entirely past it are unmapped from processes still mapping them
      * @param new_size new size of the file, smaller than the previous one
      */
-    void truncate_cached_pages(uint new_size);
+    void truncate_cached_pages(uint64_t new_size);
 
     FS* const fs;
-    uint size;
+    uint64_t size;
 
     const Type type;
     ino_t id;

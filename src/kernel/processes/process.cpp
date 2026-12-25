@@ -571,7 +571,7 @@ int Process::close(int fd)
     return 0; // Success
 }
 
-int Process::lseek(int fd, int offset, int whence) const
+off_t Process::lseek(int fd, off_t offset, int whence) const
 {
     int sys_fd = proc_to_sys_fd(fd);
     if (sys_fd == -1)

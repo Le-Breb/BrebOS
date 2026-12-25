@@ -44,7 +44,7 @@
 class FAT_Inode : public Inode
 {
 public:
-	FAT_Inode(FS* fs, uint size, Type type, ino_t id, nlink_t nlink, uid_t uid, gid_t gid,
+	FAT_Inode(FS* fs, uint64_t size, Type type, ino_t id, nlink_t nlink, uid_t uid, gid_t gid,
 		  dev_t rdev, blkcnt_t blocks, time_t atime, time_t mtime, time_t ctime, uint first_cluster, uint dir_entry_first_cluster, uint dir_entry_index);
 
 	uint first_cluster; // 0 if file is empty
@@ -197,14 +197,14 @@ public:
 
 	// Bytes at a given offset of the device, in the cached page holding them. The caller marks the page dirty after
 	// modifying them
-	Result<void*> get_dev_bytes(uint offset) const
+	Result<void*> get_dev_bytes(uint64_t offset) const
 	{
 		const Memory::cached_page* cached_page = TRY(dev_inode->get_cached_page(ADDR_PAGE(offset), true));
-		return make_ok((void*)(PAGE_ADDR(cached_page->kernel_pte) + ADDR_PAGE_OFF(offset)));
+		return make_ok((void*)(PAGE_ADDR(cached_page->kernel_pte) + (uint)ADDR_PAGE_OFF(offset)));
 	}
 
 	// Marks the cached page holding a byte of the device dirty, so that sync writes it back
-	void mark_dev_dirty(uint offset, uint length) const;
+	void mark_dev_dirty(uint64_t offset, uint length) const;
 };
 
 class DirEntries
@@ -217,12 +217,12 @@ class FAT_Table : public CachedData
 	const uint first_fat_sector;
 	const uint fat_size;
 	const uint table_count;
-	const uint fsinfo_offset;
+	const uint64_t fsinfo_offset;
 	bool free_count_known;
 
 public:
 	FAT_Table(const SharedPointer<Inode>& dev_inode, uint first_fat_sector, uint fat_size, uint table_count,
-		uint fsinfo_offset, bool free_count_known)
+		uint64_t fsinfo_offset, bool free_count_known)
 		: CachedData(dev_inode),
 		  first_fat_sector(first_fat_sector),
 		  fat_size(fat_size),
@@ -234,7 +234,7 @@ public:
 
 private:
 	// Byte offset on the device of a cluster's entry in the given copy of the FAT
-	[[nodiscard]] uint FAT_entry_offset(uint cluster_id, uint table) const;
+	[[nodiscard]] uint64_t FAT_entry_offset(uint cluster_id, uint table) const;
 
 public:
 	Status update_fat_entry(uint cluster_id, uint32_t entry_new_value) const;
@@ -283,21 +283,21 @@ public:
 	Status advance_in_cluster_chain(uint num_clusters);
 	/**
 	 * Reads part of the active sector and load it in the provided buffer
-	 * @param offset offset in active sector to read the data from
+	 * @param offset offset from the start of the active cluster to read the data from
 	 * @param length number oof bytes to read
 	 * @param buffer buffer to load the data to
 	 * @param loaded_bytes return value, how many bytes were successfully loaded
 	 * @return status of the operation
 	 */
-	Status read_bytes(uint offset, uint length, void* buffer, uint& loaded_bytes);
+	Status read_bytes(uint64_t offset, uint length, void* buffer, uint& loaded_bytes);
 	/**
 	 * Updates part of the active sector with new data on disk
 	 * @param buffer data to be written to the active sector
-	 * @param offset offset in active sector to write the data to
+	 * @param offset offset from the start of the active cluster to write the data to
 	 * @param length number of bytes to write
 	 * @return status of the operation
 	 */
-	Status write_bytes(uint offset, uint length, const void* buffer);
+	Status write_bytes(uint64_t offset, uint length, const void* buffer);
 };
 
 /* FAT32 driver */
@@ -320,7 +320,7 @@ class FAT : public FS
 	// The FAT is only accessed through this, never through dev, so that it is never read stale
 	const SharedPointer<Inode> dev_inode;
 
-	const uint fsinfo_offset; // Byte offset of the FSInfo sector on the device
+	const uint64_t fsinfo_offset; // Byte offset of the FSInfo sector on the device
 	bool fsinfo_valid = false; // Whether the FSInfo sector is maintained
 
 	FAT_Table fat_table;
@@ -358,7 +358,7 @@ class FAT : public FS
 
 	Result<DirEntry*> get_dir_entries(uint cluster_id) const;
 
-	uint cluster_byte_offset(uint cluster_id) const;
+	uint64_t cluster_byte_offset(uint cluster_id) const;
 
 	RawIO new_RawIO(uint active_cluster) const;
 public:
@@ -370,7 +370,7 @@ public:
 
 	static void shutdown();
 
-	Status load_file_to_buf(void* buf, Inode* inode, uint offset,
+	Status load_file_to_buf(void* buf, Inode* inode, uint64_t offset,
 	                        uint length, uint& loaded_bytes) override;
 
 	~FAT() override;
@@ -381,12 +381,12 @@ public:
 	[[nodiscard]]
 	SharedPointer<Inode> get_root_node() override;
 
-	Status write_buf_to_file(Inode* inode, const void* buf, uint length, uint offset) override;
+	Status write_buf_to_file(Inode* inode, const void* buf, uint length, uint64_t offset) override;
 
-	Status resize(Inode* inode, uint new_size) override;
+	Status resize(Inode* inode, uint64_t new_size) override;
 
 	Status getdents(Inode* inode, void* buffer, size_t max_size, size_t* bytes_read,
-	                uint& fd_off) override;
+	                uint64_t& fd_off) override;
 
 	static Result<FAT*> from_block_device(BlockDevice* dev, uint first_lba);
 };

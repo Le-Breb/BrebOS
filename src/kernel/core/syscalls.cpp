@@ -130,7 +130,7 @@ void Syscall::dispatcher(const cpu_state_t* cpu_state, const stack_state_t* stac
             case SyscallNumber::GET_FILE_SIZE:
             {
                 const SharedPointer<Dentry> file = TRY_OR(VFS::browse_to((char*)p->cpu_state.ebx), nullptr);
-                p->cpu_state.eax = file ? file->inode->size : (uint)-1;
+                p->cpu_state.eax = file && file->inode->size < UINT32_MAX ? (uint)file->inode->size : (uint)-1;
                 return SyscallResult::ReturnToUser;
             }
             case SyscallNumber::OPEN:
@@ -235,10 +235,15 @@ Syscall::SyscallResult Syscall::touch(Process* p)
 Syscall::SyscallResult Syscall::lseek(Process* p)
 {
     int fd = (int)p->cpu_state.ebx;
-    int offset = (int)p->cpu_state.ecx;
-    int whence = (int)p->cpu_state.edx;
+    // Neither the offset nor the result fits in a register
+    const auto offset = (off_t)((uint64_t)p->cpu_state.ecx << 32 | p->cpu_state.edx);
+    auto* new_offset = (off_t*)p->cpu_state.esi;
+    int whence = (int)p->cpu_state.edi;
 
-    p->cpu_state.eax = p->lseek(fd, offset, whence);
+    const off_t res = p->lseek(fd, offset, whence);
+    if (res >= 0)
+        *new_offset = res;
+    p->cpu_state.eax = res < 0 ? (int)res : 0;
     return SyscallResult::ReturnToUser;
 }
 
@@ -279,7 +284,12 @@ Syscall::SyscallResult Syscall::load_file(Process* p)
         return SyscallResult::ReturnToUser;
     }
 
-    uint size = dentry->inode->size;
+    if (dentry->inode->size > UINT32_MAX) // Can't fit in the address space
+    {
+        p->cpu_state.eax = 0;
+        return SyscallResult::ReturnToUser;
+    }
+    const uint size = (uint)dentry->inode->size;
 
     // Load file in user space
     const auto f = VFS::load_file(dentry->inode.get(), 0, size);
@@ -292,7 +302,7 @@ Syscall::SyscallResult Syscall::load_file(Process* p)
 
     // Write return values
     p->cpu_state.eax = 1;
-    p->cpu_state.edi = dentry->inode->size;
+    p->cpu_state.edi = size;
 
     delete[] (char*)f;
 
@@ -485,7 +495,7 @@ Syscall::SyscallResult Syscall::mmap(Process* p)
 	int prot = (int)p->cpu_state.edx;
 	int flags = (int)p->cpu_state.esi;
 	int fd = (int)p->cpu_state.edi;
-	off_t offset  = p->cpu_state.ebp;
+	const off_t offset = (off_t)p->cpu_state.ebp * PAGE_SIZE; // Passed in pages, as a byte offset does not fit in a register
 
 	int err = 0;
 	const void* window = Memory::mmap(hint, size, prot, flags, fd, offset, err, p, true, true);

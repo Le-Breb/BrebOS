@@ -97,7 +97,7 @@ Status RawIO::advance_in_cluster_chain(uint num_clusters)
     return Status::success();
 }
 
-Status RawIO::read_bytes(uint offset, uint length, void* buffer, uint& loaded_bytes)
+Status RawIO::read_bytes(uint64_t offset, uint length, void* buffer, uint& loaded_bytes)
 {
     loaded_bytes = 0;
 
@@ -105,7 +105,7 @@ Status RawIO::read_bytes(uint offset, uint length, void* buffer, uint& loaded_by
     const uint N_OFFSET_CLUSTERS = offset / FAT_SECTOR_SIZE;
     TRY(advance_in_cluster_chain(N_OFFSET_CLUSTERS));
 
-    const uint CLUSTER_OFFSET = offset - N_OFFSET_CLUSTERS * FAT_SECTOR_SIZE;
+    const uint CLUSTER_OFFSET = offset % FAT_SECTOR_SIZE;
     if (CLUSTER_OFFSET != 0 || length < FAT_SECTOR_SIZE)
     {
         // Offset isn't sector-aligned (or we need less than a full sector): load the sector and
@@ -152,7 +152,7 @@ Status RawIO::read_bytes(uint offset, uint length, void* buffer, uint& loaded_by
     return Status::success();
 }
 
-Status RawIO::write_bytes(uint offset, uint length, const void* buffer)
+Status RawIO::write_bytes(uint64_t offset, uint length, const void* buffer)
 {
     size_t wrote_bytes = 0;
 
@@ -160,7 +160,7 @@ Status RawIO::write_bytes(uint offset, uint length, const void* buffer)
     const uint N_OFFSET_CLUSTERS = offset / FAT_SECTOR_SIZE;
     TRY(advance_in_cluster_chain(N_OFFSET_CLUSTERS));
 
-    const uint cluster_offset = offset - N_OFFSET_CLUSTERS * FAT_SECTOR_SIZE;
+    const uint cluster_offset = offset % FAT_SECTOR_SIZE;
     if (cluster_offset || length < FAT_SECTOR_SIZE)
     {
         // Offset isn't sector-aligned (or we need less than a full sector): load the sector and
@@ -209,7 +209,7 @@ Status RawIO::write_bytes(uint offset, uint length, const void* buffer)
     return Status::success();
 }
 
-void CachedData::mark_dev_dirty(uint offset, uint length) const
+void CachedData::mark_dev_dirty(uint64_t offset, uint length) const
 {
     if (ADDR_PAGE_OFF(offset) + length > PAGE_SIZE)
         irrecoverable_error("%s: dirtied region spans over multiple pages, this is not supported", __PRETTY_FUNCTION__);
@@ -240,7 +240,7 @@ list<FAT*>* FAT::drives = nullptr;
         return nullptr;        \
     }
 
- FAT_Inode::FAT_Inode(FS* fs, uint size, Type type, ino_t id, nlink_t nlink, uid_t uid,
+ FAT_Inode::FAT_Inode(FS* fs, uint64_t size, Type type, ino_t id, nlink_t nlink, uid_t uid,
      gid_t gid, dev_t rdev, blkcnt_t blocks, time_t atime, time_t mtime, time_t ctime, uint first_cluster,
      uint dir_entry_cluster, uint dir_entry_index) : Inode(fs, size, type, id, nlink, uid, gid, rdev,
          blocks, atime, mtime, ctime), first_cluster(first_cluster), dir_entry_cluster(dir_entry_cluster), dir_entry_index(dir_entry_index)
@@ -518,7 +518,7 @@ FAT::FAT(BlockDevice* dev, fat_BS_t* bs) : FS(FAT_SECTOR_SIZE, dev),
                                            total_clusters(data_sectors / bs->sectors_per_cluster),
                                            dev_inode(dev->get_inode()),
                                            fsinfo_offset(
-                                               (bs->hidden_sector_count + extBS_32.fat_info) * FAT_SECTOR_SIZE),
+                                               ((uint64_t)bs->hidden_sector_count + extBS_32.fat_info) * FAT_SECTOR_SIZE),
                                            fat_table(dev_inode, first_fat_sector, fat_size, bs->table_count, fsinfo_offset, false),
                                            cached_data(dev_inode)
 {
@@ -577,8 +577,8 @@ Result<FAT*> FAT::from_block_device(BlockDevice* dev, uint start_lba)
     const uint fat_size = fat_boot->table_size_16 == 0 ? ext_boot->table_size_32 : fat_boot->table_size_16;
     const uint64_t fats_end = ((uint64_t)fat_boot->hidden_sector_count + fat_boot->reserved_sector_count +
                                (uint64_t)fat_boot->table_count * fat_size) * FAT_SECTOR_SIZE;
-    if (const uint reachable = dev->get_inode()->size; fats_end > reachable)
-        return MAKE_ERR("FAT ends at byte %llu of the device, past the %u bytes reachable through its inode", fats_end,
+    if (const uint64_t reachable = dev->get_inode()->size; fats_end > reachable)
+        return MAKE_ERR("FAT ends at byte %llu of the device, past the %llu bytes reachable through its inode", fats_end,
                         reachable);
 
     // Copy header in owned memory instead of relying on the current content of buf, which will be modified during
@@ -605,7 +605,7 @@ void FAT::shutdown()
     delete drives;
 }
 
-Status FAT::load_file_to_buf(void* buf, Inode* inode, uint offset, uint length, uint& loaded_bytes)
+Status FAT::load_file_to_buf(void* buf, Inode* inode, uint64_t offset, uint length, uint& loaded_bytes)
 {
     const FAT_Inode* fat_inode = finode(inode);
 
@@ -700,7 +700,7 @@ Result<SharedPointer<Dentry>> FAT::dir_entry_to_dentry(const DirEntry& dir_entry
     // Count blocks
     blkcnt_t blocks;
     if (inode_type == Inode::File)
-        blocks = (blkcnt_t)(dir_entry.file_size + 512 - 1) / 512; // 512 is the man page value, not ATA_SECTOR_SIZE
+        blocks = ((blkcnt_t)dir_entry.file_size + 512 - 1) / 512; // 512 is the man page value, not ATA_SECTOR_SIZE
     else
     {
         blocks = 0;
@@ -746,9 +746,9 @@ Result<DirEntry*> FAT::get_dir_entries(uint cluster_id) const
      return make_ok((DirEntry*)TRY(cached_data.get_dev_bytes(cluster_byte_offset(cluster_id))));
 }
 
-uint FAT::cluster_byte_offset(uint cluster_id) const
+uint64_t FAT::cluster_byte_offset(uint cluster_id) const
 {
-    return FIRST_SECTOR_OF_CLUSTER(cluster_id, bs.sectors_per_cluster, first_data_sector) * ATA_SECTOR_SIZE;
+    return (uint64_t)FIRST_SECTOR_OF_CLUSTER(cluster_id, bs.sectors_per_cluster, first_data_sector) * ATA_SECTOR_SIZE;
 }
 
 RawIO FAT::new_RawIO(uint active_cluster) const
@@ -934,7 +934,7 @@ SharedPointer<Inode> FAT::get_root_node()
     return root_node;
 }
 
-Status FAT::write_buf_to_file(Inode* inode, const void* buf, uint length, uint offset)
+Status FAT::write_buf_to_file(Inode* inode, const void* buf, uint length, uint64_t offset)
 {
     const FAT_Inode* fat_inode = finode(inode);
     if (fat_inode->type != Inode::File)
@@ -950,14 +950,17 @@ Status FAT::write_buf_to_file(Inode* inode, const void* buf, uint length, uint o
     return raw_io.write_bytes(offset, length, buf);
 }
 
-Status FAT::resize(Inode* inode, uint new_size)
+Status FAT::resize(Inode* inode, uint64_t new_size)
 {
+    if (new_size > UINT32_MAX) // Directory entries hold 32-bit sizes
+        return Status::failure("FAT32 files can't exceed 4 GiB - 1 byte (requested %llu bytes)", new_size);
+
     FAT_Inode* fat_inode = finode(inode);
     const uint entry_id = fat_inode->dir_entry_index;
 
     DirEntry* entries = TRY(get_dir_entries(fat_inode->dir_entry_cluster));
 
-    const uint current_file_size = fat_inode->size;
+    const uint64_t current_file_size = fat_inode->size;
     const uint curr_num_data_sectors = (current_file_size + FAT_SECTOR_SIZE - 1) / FAT_SECTOR_SIZE;
     const uint new_num_data_sectors = (new_size + FAT_SECTOR_SIZE - 1) / FAT_SECTOR_SIZE;
 
@@ -1056,7 +1059,7 @@ Status FAT::resize(Inode* inode, uint new_size)
 }
 
 Status FAT::getdents(Inode* inode, void* buffer, size_t max_size, size_t* bytes_read,
-                     uint& fd_off)
+                     uint64_t& fd_off)
 
 {
     const FAT_Inode* fat_inode = finode(inode);
@@ -1070,7 +1073,7 @@ Status FAT::getdents(Inode* inode, void* buffer, size_t max_size, size_t* bytes_
     bool prev_is_lfn = false;
 
     uint curr_cluster = parent_cluster;
-    off_t off = 0;
+    uint64_t off = 0;
     do
     {
         // ~= cd wd
@@ -1145,9 +1148,9 @@ char* DirEntry::get_extension() const
     return extension;
 }
 
-uint FAT_Table::FAT_entry_offset(uint cluster_id, uint table) const
+uint64_t FAT_Table::FAT_entry_offset(uint cluster_id, uint table) const
 {
-     return (first_fat_sector + table * fat_size) * FAT_SECTOR_SIZE + cluster_id * sizeof(uint32_t);
+     return ((uint64_t)first_fat_sector + (uint64_t)table * fat_size) * FAT_SECTOR_SIZE + (uint64_t)cluster_id * sizeof(uint32_t);
 }
 
 Status FAT_Table::update_fat_entry(uint cluster_id, uint32_t entry_new_value) const

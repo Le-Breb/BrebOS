@@ -12,5 +12,5 @@ protected:
     Status do_write_blocks(uint32_t block, uint32_t num_blocks, const void* buffer) override;
 
 public:
-    explicit USB_Drive(uint32_t block_size, dev_t dev, uint32_t total_size, usb_mass_storage_device* device);
+    explicit USB_Drive(uint32_t block_size, dev_t dev, uint64_t total_size, usb_mass_storage_device* device);
 };

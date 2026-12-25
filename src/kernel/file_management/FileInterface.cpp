@@ -8,11 +8,11 @@
 #include <fcntl.h>
 #include "../core/memory/memory.h"
 
-FileInterface::FileInterface(int fd, int flags, uint offset, FileType type) : fd(fd), flags(flags), offset(offset), type(type)
+FileInterface::FileInterface(int fd, int flags, uint64_t offset, FileType type) : fd(fd), flags(flags), offset(offset), type(type)
 {
 }
 
-File::File(int fd, int flags, uint offset, const SharedPointer<Inode>& inode) : FileInterface(fd, flags, offset, FileType::File), inode(inode)
+File::File(int fd, int flags, uint64_t offset, const SharedPointer<Inode>& inode) : FileInterface(fd, flags, offset, FileType::File), inode(inode)
 {
 
 }
@@ -23,7 +23,7 @@ int File::read(void* buf, uint count)
         return -EINVAL; // Not a regular file nor a block device
     if (offset >= inode->size)
         return 0; // EOF
-    count = min(count, inode->size - offset);
+    count = (uint)min((uint64_t)count, inode->size - offset);
 
     // Read through the page cache, which correctly handles the fact that buf may be lazily allocated, which DMA isn't fond of
     if (!inode->read_cached(buf, offset, count).warn_is_ok())
@@ -34,21 +34,23 @@ int File::read(void* buf, uint count)
     return (int)count;
 }
 
-int File::lseek(int offset, int whence)
+off_t File::lseek(off_t offset, int whence)
 {
     // Check if whence is valid
     if (whence < 0 || whence > 2)
         return -EINVAL; // Invalid whence value
 
     // Compute the new offset based on whence
-    int ref = whence == SEEK_SET ? 0 :
-        whence == SEEK_CUR ? this->offset : inode->size;
-    int new_offset = ref + offset;
+    const off_t ref = whence == SEEK_SET ? 0 :
+        (off_t)(whence == SEEK_CUR ? this->offset : inode->size);
+    off_t new_offset;
+    if (__builtin_add_overflow(ref, offset, &new_offset))
+        return -EOVERFLOW;
 
     // Check if the new offset is valid
     if (new_offset < 0)
         return -EINVAL; // Invalid offset
-    if ((uint)new_offset > inode->size)
+    if ((uint64_t)new_offset > inode->size)
     {
         printf_error("lseek called with an offset which would result in a new offset greater than file size. "
                "This is compliant with the man page, but BrebOS VFS does not support this.");
@@ -72,7 +74,7 @@ int File::write(void* buf, uint count)
         return 0;
 
     // Grow the file if needed
-    const uint old_size = inode->size;
+    const uint64_t old_size = inode->size;
     if (offset + count > inode->size)
         if (!inode->fs->resize(inode.get(), offset + count).warn_is_ok())
             return -EIO; // IO error
@@ -81,8 +83,8 @@ int File::write(void* buf, uint count)
     uint processed_bytes = 0;
     while (processed_bytes < count)
     {
-        const uint pos = offset + processed_bytes;
-        const uint page_start = PAGE_ALIGN(pos);
+        const uint64_t pos = offset + processed_bytes;
+        const uint64_t page_start = PAGE_ALIGN(pos);
         const uint offset_in_page = pos - page_start;
         const uint n = min(PAGE_SIZE - offset_in_page, count - processed_bytes); // Rest of the page, within the request
 
@@ -172,7 +174,7 @@ int TTY::read([[maybe_unused]] void* buf, [[maybe_unused]] uint count)
     irrecoverable_error("reading from a TTY is not supported yet");
 }
 
-int TTY::lseek([[maybe_unused]] int offset, [[maybe_unused]] int whence)
+off_t TTY::lseek([[maybe_unused]] off_t offset, [[maybe_unused]] int whence)
 {
     return -ESPIPE; // A TTY cannot be sought
 }
@@ -261,7 +263,7 @@ int Pipe::read(void* buf, uint count)
     return (int)read;
 }
 
-int Pipe::lseek([[maybe_unused]] int offset, [[maybe_unused]] int whence)
+off_t Pipe::lseek([[maybe_unused]] off_t offset, [[maybe_unused]] int whence)
 {
     return -ESPIPE; // Pipes cannot be sought
 }

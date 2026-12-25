@@ -604,6 +604,9 @@ namespace Memory
         if (access_mode == O_WRONLY || (flags & MAP_SHARED && write && access_mode != O_RDWR))
             mmap_ret_err(EACCES);
 
+        // Page indices in a file are 32 bits
+        if (offset / PAGE_SIZE + num_pages > UINT32_MAX)
+            mmap_ret_err(EOVERFLOW); // According to man page
         const uint offset_pages = offset / PAGE_SIZE;
         const uint pte = get_contiguous_pages(num_pages, hint_info, process);
         if (pte == -1U)
@@ -779,7 +782,7 @@ namespace Memory
         // Access to a page entirely past EOF: SIGBUS, as POSIX requires. Pages past EOF are never cached, as truncation
         // unmaps and frees them
         const uint file_page = ADDR_PAGE(PAGE_ALIGN(fault_address) - allocation.start) + underlying_file.offset_in_pages;
-        if (PAGE_ADDR(file_page) >= inode->size)
+        if (PAGE_ADDR((uint64_t)file_page) >= inode->size)
             return SIGBUS;
 
         cached_page* cached_page = inode->get_cached_page(file_page, true).expect();

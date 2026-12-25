@@ -67,12 +67,12 @@ int SysdepImpl<Write>::operator()(int fd, const void *buf, size_t count, ssize_t
 }
 
 int SysdepImpl<Seek>::operator()(int fd, off_t offset, int whence, off_t *new_offset) {
-    const auto ret = do_syscall(SyscallNumber::LSEEK, fd, offset, whence);
+    const auto ret = do_syscall(SyscallNumber::LSEEK, fd, static_cast<long>(offset >> 32),
+        static_cast<long>(offset), new_offset, whence);
 
 	if (const int e = sc_error(ret); e)
 		return e;
 
-	*new_offset = sc_int_result<off_t>(ret);
 	return 0;
 }
 
@@ -113,7 +113,15 @@ int SysdepImpl<AnonFree>::operator()(void *pointer, size_t size) {
 
 int SysdepImpl<VmMap>::operator()(void *hint, size_t size, int prot, int flags,
                                   int fd, off_t offset, void **window) {
-	const auto ret = do_syscall(SyscallNumber::MMAP, hint, size, prot, flags, fd, offset);
+	// The kernel takes the offset in pages, so that it fits in a register
+	constexpr off_t page_size = 4096;
+	if (offset < 0 || offset % page_size)
+		return EINVAL;
+	const off_t offset_pages = offset / page_size;
+	if (offset_pages > UINT32_MAX)
+		return EOVERFLOW;
+
+	const auto ret = do_syscall(SyscallNumber::MMAP, hint, size, prot, flags, fd, static_cast<long>(offset_pages));
 	if (const int e = sc_error(ret); e)
 		return e;
 

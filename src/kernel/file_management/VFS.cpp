@@ -394,7 +394,7 @@ Result<SharedPointer<Dentry>> VFS::browse_to(const char* path)
 	return MAKE_ERR("'%s': not such file or directory", path);
 }
 
-void* VFS::load_file(const char* path, uint offset, uint length)
+void* VFS::load_file(const char* path, uint64_t offset, uint length)
 {
 	if (!path)
 		return nullptr;
@@ -407,12 +407,18 @@ void* VFS::load_file(const char* path, uint offset, uint length)
 	else return load_file(dentry->inode.get(), offset, length);
 }
 
-void* VFS::load_file(Inode* inode, uint offset, uint length)
+void* VFS::load_file(Inode* inode, uint64_t offset, uint length)
 {
 	if (!inode)
 		return nullptr;
 
-	const uint l = length ? min(length, inode->size) : inode->size;
+	const uint64_t bytes_to_load = length ? min((uint64_t)length, inode->size) : inode->size;
+	if (bytes_to_load > UINT32_MAX)
+	{
+		printf_error("%s: file of %llu bytes does not fit in memory", __func__, bytes_to_load);
+		return nullptr;
+	}
+	const uint l = (uint)bytes_to_load;
 	char* buf = new char[l ? l : 1]; // Dummy buffer for an empty file
 
 	// Read through the page cache, which may be more up to date than the disk
@@ -577,7 +583,7 @@ FileInterface* VFS::open_tty(TTY::Target target, int& err)
 }
 
 
-int VFS::lseek(int fd, int offset, int whence)
+off_t VFS::lseek(int fd, off_t offset, int whence)
 {
 	// Check if fd is valid
 	auto f = file_descriptors[fd];
@@ -597,9 +603,9 @@ int VFS::fstat(int fd, struct stat* statbuf)
 	return f->fstat(statbuf);
 }
 
-bool VFS::resize(Inode* inode, size_t new_size)
+bool VFS::resize(Inode* inode, uint64_t new_size)
 {
-	const uint old_size = inode->size; // Updated by the FS
+	const uint64_t old_size = inode->size; // Updated by the FS
 	if (!inode->fs->resize(inode, new_size).warn_is_ok())
 		return false;
 
@@ -732,7 +738,7 @@ void VFS::display_ready_usb_devices()
 
 		// 64-bit: both operands are 32 bit, so the product overflows for any device >= 4GB.
 		// last_lba is the address of the last block, hence the +1 to get a block count.
-		const uint64_t device_capacity = (uint64_t)(last_lba + 1) * block_length;
+		const uint64_t device_capacity = ((uint64_t)last_lba + 1) * block_length;
 		printf(" USB drive ");
 		FB::set_fg(FB_LIGHTMAGENTA);
 		printf("%i", msd.device->get_slot());

@@ -17,7 +17,7 @@ class FileInterface {
 public:
     int fd;
     int flags;
-    uint offset;
+    uint64_t offset;
     int rc = 0;
 
     enum FileType
@@ -30,9 +30,9 @@ public:
     FileType type;
 
     virtual ~FileInterface() = default;
-    explicit FileInterface(int fd, int flags, uint offset, FileType type);
+    explicit FileInterface(int fd, int flags, uint64_t offset, FileType type);
     virtual int read(void* buf, uint count) = 0;
-    virtual int lseek(int offset, int whence) = 0;
+    virtual off_t lseek(off_t offset, int whence) = 0;
     virtual int write(void* buf, uint count) = 0;
     virtual int fstat(struct stat* statbuf) = 0;
 
@@ -47,9 +47,9 @@ public:
 class File : public FileInterface
 {
 public:
-    File(int fd, int flags, uint offset, const SharedPointer<Inode>& inode);
+    File(int fd, int flags, uint64_t offset, const SharedPointer<Inode>& inode);
     int read(void* buf, uint count) override;
-    int lseek(int offset, int whence) override;
+    off_t lseek(off_t offset, int whence) override;
     int write(void* buf, uint count) override;
     int fstat(struct stat* statbuf) override;
     [[nodiscard]] bool should_wait_for_data_on_read() const override;
@@ -71,7 +71,7 @@ public:
 
     TTY(int fd, int flags, Target target);
     int read(void* buf, uint count) override;
-    int lseek(int offset, int whence) override;
+    off_t lseek(off_t offset, int whence) override;
     int write(void* buf, uint count) override;
     int fstat(struct stat* statbuf) override;
     [[nodiscard]] bool should_wait_for_data_on_read() const override;
@@ -95,7 +95,7 @@ class Pipe : public FileInterface
     void register_other_end(Pipe* other);
 public:
     int read(void* buf, uint count) override;
-    int lseek(int offset, int whence) override;
+    off_t lseek(off_t offset, int whence) override;
     int write(void* buf, uint count) override;
     int fstat(struct stat* statbuf) override;
     [[nodiscard]] bool should_wait_for_data_on_read() const override;

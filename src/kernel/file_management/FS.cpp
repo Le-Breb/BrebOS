@@ -65,12 +65,12 @@ Result<SharedPointer<Dentry>> FS::mkdir(SharedPointer<Dentry>&, const PathView::
 	return MAKE_ERR("directory creation not supported by this file system");
 }
 
-Status FS::getdents(Inode*, void*, size_t, size_t*, uint&)
+Status FS::getdents(Inode*, void*, size_t, size_t*, uint64_t&)
 {
 	return MAKE_ERR("directory listing not supported by this file system");
 }
 
-Status FS::resize(Inode*, uint)
+Status FS::resize(Inode*, uint64_t)
 {
 	return MAKE_ERR("resize not supported by this file system");
 }
@@ -93,7 +93,7 @@ void FS::init()
 			continue;
 		}
 		const auto [last_lba, block_length] = std::move(read_cap_res).expect();
-		const uint64_t total_size = static_cast<uint64_t>(last_lba + 1) * block_length;;
+		const uint64_t total_size = (static_cast<uint64_t>(last_lba) + 1) * block_length;
 		const auto usb_dev = new USB_Drive(
 									FAT_SECTOR_SIZE,
 										MKDEV(DEV_USB_MASS_STORAGE_MAJOR, usb_device.interface_number),

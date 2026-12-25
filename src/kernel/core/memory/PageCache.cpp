@@ -40,11 +40,11 @@ namespace Memory
                     for (const auto& [_, pt, page_id] : cached_page->rmap)
                         PTE(pt, page_id) &= ~PAGE_WRITE;
 
-                    const uint file_offset = PAGE_ADDR(cached_page->file_page_id);
+                    const uint64_t file_offset = PAGE_ADDR((uint64_t)cached_page->file_page_id);
                     if (file_offset < inode->size) // Otherwise page is entirely past EOF (file shrank): nothing to write
                     {
                         const uint block_size = inode->fs->get_block_size();
-                        const uint page_end = min((uint)PAGE_SIZE, inode->size - file_offset); // Bytes of the page within the file
+                        const uint page_end = (uint)min((uint64_t)PAGE_SIZE, inode->size - file_offset); // Bytes of the page within the file
                         uint block = 0;
                         // Send contiguous ranges of dirty blocks to disk
                         while (block * block_size < page_end)

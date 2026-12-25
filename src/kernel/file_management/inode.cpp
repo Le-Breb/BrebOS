@@ -22,7 +22,7 @@ static mode_t type_mode(Inode::Type type)
     return irrecoverable_error("Inode unsupported file type: %d", type);
 }
 
-Inode::Inode(FS* fs, uint size, Type type, ino_t id, nlink_t nlink, uid_t uid,
+Inode::Inode(FS* fs, uint64_t size, Type type, ino_t id, nlink_t nlink, uid_t uid,
              gid_t gid, dev_t rdev, blkcnt_t blocks, time_t atime, time_t mtime, time_t ctime) : fs(fs),
                                                                                                  size(size), type(type), id(id), mode(type_mode(type)), nlink(nlink), uid(uid),
                                                                                                  gid(gid), rdev(rdev), blocks(blocks), atime(atime), mtime(mtime), ctime(ctime)
@@ -31,8 +31,8 @@ Inode::Inode(FS* fs, uint size, Type type, ino_t id, nlink_t nlink, uid_t uid,
 
 Status Inode::add_cached_pages(uint first_file_page, uint n_pages, bool load)
 {
-    if (!n_pages || n_pages > MAX_PAGES_PER_CACHE_BATCH || (load && PAGE_ADDR(first_file_page) >= size)) [[unlikely]]
-        irrecoverable_error("%s: invalid request of %u pages from page %u (size %u, load %d)", __func__, n_pages,
+    if (!n_pages || n_pages > MAX_PAGES_PER_CACHE_BATCH || (load && PAGE_ADDR((uint64_t)first_file_page) >= size)) [[unlikely]]
+        irrecoverable_error("%s: invalid request of %u pages from page %u (size %llu, load %d)", __func__, n_pages,
                             first_file_page, size, load);
 
     Process* kernel_process = Memory::kernel_process;
@@ -51,8 +51,8 @@ Status Inode::add_cached_pages(uint first_file_page, uint n_pages, bool load)
     uint loaded_bytes = 0;
     if (load)
     {
-        const uint file_offset = PAGE_ADDR(first_file_page);
-        const uint length = min(PAGE_ADDR(n_pages), size - file_offset);
+        const uint64_t file_offset = PAGE_ADDR((uint64_t)first_file_page);
+        const uint length = (uint)min((uint64_t)PAGE_ADDR(n_pages), size - file_offset);
         const Status status = fs->load_file_to_buf(mem, this, file_offset, length, loaded_bytes);
         if (!status.is_ok() || loaded_bytes != length)
         {
@@ -89,16 +89,16 @@ Result<Memory::cached_page*> Inode::get_cached_page(uint file_page_id, bool load
     return make_ok(cached_pages.get(file_page_id));
 }
 
-Status Inode::read_cached(void* buf, uint offset, uint length)
+Status Inode::read_cached(void* buf, uint64_t offset, uint length)
 {
     if (offset > size || length > size - offset)
-        return MAKE_ERR("reading %u bytes at offset %u exceeds file size %u", length, offset, size);
+        return MAKE_ERR("reading %u bytes at offset %llu exceeds file size %llu", length, offset, size);
 
     const uint last_page = (offset + length - 1) / PAGE_SIZE;
     uint processed_bytes = 0;
     while (processed_bytes < length)
     {
-        const uint pos = offset + processed_bytes;
+        const uint64_t pos = offset + processed_bytes;
         const uint file_page = pos / PAGE_SIZE;
         const uint offset_in_page = ADDR_PAGE_OFF(pos);
         const uint n = min(PAGE_SIZE - offset_in_page, length - processed_bytes); // Rest of the page, within the range
@@ -125,7 +125,7 @@ Status Inode::read_cached(void* buf, uint offset, uint length)
     return Status::success();
 }
 
-void Inode::truncate_cached_pages(uint new_size)
+void Inode::truncate_cached_pages(uint64_t new_size)
 {
     // Page containing the new end of file: zero past it. It stays within the file, so its dirty state is kept. The
     // zeroed blocks join the dirty mask, so that they reach the disk with the page if the file grows back

@@ -155,9 +155,9 @@ public:
 	 */
 	static Result<SharedPointer<Dentry>> browse_to(const char* path);
 
-	static void* load_file(const char* path, uint offset = 0, uint length = 0);
+	static void* load_file(const char* path, uint64_t offset = 0, uint length = 0);
 
-	static void* load_file(Inode* inode, uint offset = 0, uint length = 0);
+	static void* load_file(Inode* inode, uint64_t offset = 0, uint length = 0);
 
 	/**
 	 * Reads data from a file descriptor
@@ -218,9 +218,9 @@ public:
 	 * @param fd file descriptor to seek in
 	 * @param offset offset to seek to
 	 * @param whence how to interpret the offset
-	 * @return new offset on success, -2 if fd not open, -3 if whence is invalid or offset is invalid
+	 * @return new offset on success, negative errno on failure
 	 */
-	static int lseek(int fd, int offset, int whence);
+	static off_t lseek(int fd, off_t offset, int whence);
 
 	static int fstat(int fd, struct stat* statbuf);
 
@@ -231,7 +231,7 @@ public:
 	 * @param new_size new size of the file
 	 * @return boolean indicating success of the operation
 	 */
-	static bool resize(Inode* inode, size_t new_size);
+	static bool resize(Inode* inode, uint64_t new_size);
 
 	/**
 	 * Opens a pipe with the specified flags

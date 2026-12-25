@@ -292,7 +292,13 @@ ELF* ELF::new_ELF(SharedPointer<Dentry> dentry)
 {
     Process* current_process = Scheduler::get_running_process();
     int err;
-    const size_t file_size = Dentry::follow_mount(dentry)->inode->size;
+    const uint64_t inode_size = Dentry::follow_mount(dentry)->inode->size;
+    if (inode_size > UINT32_MAX)
+    {
+        printf_warn("%s: file too big to be mapped (%llu bytes)\n", __PRETTY_FUNCTION__, inode_size);
+        return nullptr;
+    }
+    const size_t file_size = (size_t)inode_size;
     const int fd = current_process->open(dentry, O_RDONLY, 0777);
     if (fd < 0)
     {
