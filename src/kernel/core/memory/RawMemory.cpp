@@ -21,6 +21,9 @@ namespace Memory
     uint lowest_free_pe_user;
     uint* lowest_free_pe = nullptr;
     uint lowest_free_frame = 0;
+    uint num_fixed_frames = 0;
+    uint num_ram_frames = -1;
+    uint num_used_frames = 0;
 
     [[maybe_unused]] uint loaded_grub_modules = 0;
     GRUB_module* grub_modules;

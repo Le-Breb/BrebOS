@@ -75,6 +75,7 @@ Status Inode::add_cached_pages(uint first_file_page, uint n_pages, bool load)
         if (cached_pages.set(first_file_page + i, cached_page)) [[unlikely]]
             irrecoverable_error("%s: page %u of inode %llu was already cached", __func__, first_file_page + i, id);
         Memory::frame_cache_page[frame] = cached_page;
+        Memory::num_cached_pages++;
     }
 
     return Status::success();
@@ -156,6 +157,7 @@ void Inode::truncate_cached_pages(uint64_t new_size)
         // Unregister the frame, then drop the cache reference on it. Dirty data past the end of file is discarded
         cached_pages.remove(current_page_id);
         Memory::frame_cache_page[cached_page->frame_id] = nullptr;
+        Memory::num_cached_pages--;
         Memory::kernel_process->update_pte(cached_page->kernel_pte, 0, true);
         cached_page->~cached_page();
         Memory::CachedPageAllocator::get_instance()->free(cached_page);
@@ -180,6 +182,7 @@ Inode::~Inode()
         // Unregister the frame, then drop the cache reference on it
         cached_pages.remove(cur_page_id);
         Memory::frame_cache_page[cached_page->frame_id] = nullptr;
+        Memory::num_cached_pages--;
         Memory::kernel_process->update_pte(cached_page->kernel_pte, 0, true);
         cached_page->~cached_page();
         Memory::CachedPageAllocator::get_instance()->free(cached_page);

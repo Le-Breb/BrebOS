@@ -33,6 +33,18 @@ namespace Memory
         ReentrancyGuard& operator=(const ReentrancyGuard&) = delete;
     };
 
+    // Usage of an allocator, no matter its type. Allocators are linked together once instantiated
+    struct slab_usage
+    {
+        size_t object_size;
+        uint num_objects = 0;
+        uint capacity = 0; // Number of objects that fit in the current pages
+        uint num_pages = 0;
+        slab_usage* next = nullptr;
+    };
+
+    inline slab_usage* slab_usages = nullptr;
+
     // Info about the page, no matter the actual allocator. First member of every page header
     struct slab_page_info
     {
@@ -102,6 +114,7 @@ namespace Memory
         static constexpr uint N_FREE_PAGE_THRESHOLD = 2;
         global_header* ghdr = nullptr;
         bool busy = false; // See ReentrancyGuard
+        slab_usage usage{Size};
         page_header* get_new_page();
         SlabAllocator();
         ~SlabAllocator();

@@ -41,6 +41,8 @@ namespace Memory
     // Inodes with dirty cached pages. Being referenced here keeps them alive until they are written back
     extern list<SharedPointer<Inode>> dirty_inodes;
 
+    extern uint num_cached_pages;
+
     /**
      * Syncs dirty memory mapped inodes on disk. Never returns: this is the entry point of a kernel process
      */

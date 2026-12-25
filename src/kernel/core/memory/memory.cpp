@@ -248,7 +248,7 @@ namespace Memory
 
         // 0 is kernel, 1 is page tables, 2 is frame_to_page, 3 is frame_rc, 4 is frame_cache_page
         uint used_page_directories = 5;
-        lowest_free_frame = PT_ENTRIES * used_page_directories;
+        lowest_free_frame = num_fixed_frames = PT_ENTRIES * used_page_directories;
         lowest_free_pe_user = 1; // 0 is reserved for page faulting
 
         return (768 + used_page_directories) * PDT_ENTRIES; // Kernel is only allowed to allocate in higher half
@@ -489,6 +489,14 @@ namespace Memory
     void register_multiboot_mem_regions()
     {
         const auto multiboot_mmap = Multiboot::get_mmap();
+
+        uint64_t ram_end = 0;
+        for (const auto& mem_region : multiboot_mmap)
+            if (mem_region.type == MULTIBOOT_MEMORY_AVAILABLE)
+                ram_end = max(ram_end, min(mem_region.addr + mem_region.len, (uint64_t)1 << 32));
+        if (ram_end)
+            num_ram_frames = ram_end / PAGE_SIZE;
+
         for (const auto& mem_region : multiboot_mmap)
         {
             if (mem_region.type == MULTIBOOT_MEMORY_AVAILABLE)

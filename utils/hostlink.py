@@ -42,6 +42,17 @@ KERNEL_START, KERNEL_MAX_END = 0x100000, 0x400000
 ESCAPE = re.compile(r"\\(?:x([0-9a-f]{2})|(n)|(\\))")
 
 
+def parse_slabs(payload):
+    """Parses "slab <object size>:<objects>/<capacity>...". Returns {object size: (objects, capacity)}"""
+    slabs = {}
+    for entry in payload.split()[1:]:
+        object_size, objects, capacity = map(int, re.split("[:/]", entry))
+        # Allocators may only differ by their alignment
+        before = slabs.get(object_size, (0, 0))
+        slabs[object_size] = before[0] + objects, before[1] + capacity
+    return dict(sorted(slabs.items()))
+
+
 def distance(end, start):
     """Positions are 32-bit and wrap around"""
     return (end - start) & 0xFFFFFFFF

@@ -26,6 +26,8 @@ namespace Memory
 
         push(ghdr->empty_pages, page_header);
         ++ghdr->num_empty_pages;
+        usage.capacity += max_allocs_per_page;
+        ++usage.num_pages;
 
         return page_header;
     }
@@ -36,6 +38,8 @@ namespace Memory
         SlabAllocatorSizeChecker<SlabAllocator>{};
 
         ghdr = new (reinterpret_cast<void*>(reinterpret_cast<uintptr_t>(this) + sizeof(*this))) global_header();
+        usage.next = slab_usages;
+        slab_usages = &usage;
     }
 
     template <size_t Size, size_t Align>
@@ -98,6 +102,7 @@ namespace Memory
         void* data = &page_header->freep->data;
         page_header->freep = page_header->freep->next;
         --page_header->num_free_allocs;
+        ++usage.num_objects;
         if (!page_header->num_free_allocs)
         {
             unlink(ghdr->partial_pages, page_header);
@@ -119,6 +124,7 @@ namespace Memory
 
         page_header->freep = freed;
         ++page_header->num_free_allocs;
+        --usage.num_objects;
 
         // Checked first: with one slot per page, a page goes straight from full to empty
         if (page_header->num_free_allocs == max_allocs_per_page)
@@ -132,6 +138,8 @@ namespace Memory
                 struct page_header* to_be_freed = ghdr->empty_pages;
                 unlink(ghdr->empty_pages, page_header);
                 --ghdr->num_empty_pages;
+                usage.capacity -= max_allocs_per_page;
+                --usage.num_pages;
                 update_page(ADDR_PAGE(reinterpret_cast<uintptr_t>(to_be_freed)), pdt, page_tables, 0, false);
             }
         }

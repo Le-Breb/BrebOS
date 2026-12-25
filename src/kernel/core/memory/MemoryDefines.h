@@ -42,12 +42,14 @@
 #define FRAME_FREE(i) !(FRAME_USED(i))
 #define MARK_FRAME_USED(frame_id) {\
 	if (Memory::frame_rc[(frame_id)]) { irrecoverable_error("%s: %d Trying to allocate frame which is already allocated", __FILE__, __LINE__); } \
-	Memory::frame_rc[(frame_id)]++;}
+	Memory::frame_rc[(frame_id)]++; \
+	Memory::count_frame((frame_id), 1);}
 #define MARK_FRAME_FREE(i) {if (Memory::frame_rc[(i)] > 1){irrecoverable_error \
 	("Kernel is trying to free a frame which is referenced by a process");} \
 else \
 {\
-Memory::frame_rc[(i)] = 0;}\
+Memory::frame_rc[(i)] = 0; \
+Memory::count_frame((i), -1);}\
 Memory::lowest_free_frame = min(Memory::lowest_free_frame, (i)); \
 }
 #define CORRECT_PT_FOR_HIGHER_HALF(page_table, virt_addr) (((virt_addr) >= KERNEL_VIRTUAL_BASE) ? Memory::page_tables : page_table)

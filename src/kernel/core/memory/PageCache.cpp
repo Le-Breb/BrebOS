@@ -8,6 +8,7 @@
 namespace Memory
 {
     list<SharedPointer<Inode>> dirty_inodes;
+    uint num_cached_pages = 0;
     cached_page** frame_cache_page;
 
     void rmap_add(cached_page* page, pdt_t* pdt, page_table_t* pt, uint page_id)

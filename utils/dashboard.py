@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Live view of the processes of a BrebOS VM, from what the kernel sends to the host (see hostlink.py).
+Live view of the processes and memory of a BrebOS VM, from what the kernel sends to the host (see hostlink.py).
 
 Usage:
     dashboard.py            VM started by vm.py
@@ -20,6 +20,7 @@ import sys
 import hostlink
 
 NUM_EVENTS = 200
+SLAB_HISTORY = 20  # Slab growth is measured over that many snapshots
 
 
 class State:
@@ -38,6 +39,8 @@ class State:
         self.idle = None
         self.ms = 0
         self.names = {}
+        self.mem = None  # Last mem line
+        self.slabs = collections.deque(maxlen=SLAB_HISTORY + 1)
         self.events = collections.deque(maxlen=NUM_EVENTS)
 
     def update(self):
@@ -83,7 +86,13 @@ class State:
         self.events.append(f"{line.ms / 1000:9.2f}  {text}")
 
     def _stat(self, line):
+        if line.payload.startswith("slab "):
+            self.slabs.append(hostlink.parse_slabs(line.payload))
+            return
         kind, f = line.fields()
+        if kind == "mem":
+            self.mem = {key: int(value) for key, value in f.items()}
+            return
         if kind == "cpu":
             self.pending = (f, {})
             return
@@ -112,6 +121,26 @@ class State:
             return "waiting for the kernel..."
         busy = "?" if self.idle is None else f"{min(max(100 - self.idle, 0), 100):.0f}%"
         return f"CPU {busy}   {len(self.procs)} processes   up {self.ms / 1000:.1f} s"
+
+    def memory(self, width):
+        """Lines describing the memory usage"""
+        if self.mem is None or not self.slabs:
+            return []
+        m = self.mem
+        other = m["used_kb"] - m["fixed_kb"] - m["cache_kb"] - m["slab_kb"]
+        total = f" / {size(m['total_kb'])}" if m["total_kb"] else ""
+        lines = [f"MEM {size(m['used_kb'])}{total}:   fixed {size(m['fixed_kb'])}   cache {size(m['cache_kb'])} "
+                 f"({size(m['dirty_kb'])} dirty)   slabs {size(m['slab_kb'])}   other {size(other)}"]
+        line = "SLABS"
+        old, new = self.slabs[0], self.slabs[-1]
+        for object_size, (objects, _) in new.items():
+            diff = objects - old.get(object_size, (0, 0))[0]
+            entry = f"  {object_size}:{objects}" + (f"({diff:+})" if diff else "")
+            if len(line) + len(entry) >= width:
+                lines.append(line)
+                line = "     "
+            line += entry
+        return lines + [line]
 
     HEADER = f"{'PID':>3} {'PPID':>4} {'STATE':<8} {'CPU%':>5} {'CPU TIME':>10} {'RES':>7} {'SHARED':>7} {'VIRT':>7} {'FDS':>3}  BIN"
 
@@ -160,11 +189,15 @@ def run(screen, state):
             put(0, "No VM running", curses.A_BOLD)
         else:
             put(0, state.summary(), curses.A_BOLD)
-            put(2, state.HEADER.ljust(width), curses.A_REVERSE)
+            y = 1
+            for line in state.memory(width):
+                put(y, line)
+                y += 1
+            put(y + 1, state.HEADER.ljust(width), curses.A_REVERSE)
             rows = state.rows(by_cpu)
             for i, row in enumerate(rows):
-                put(3 + i, row)
-            y = 4 + len(rows)
+                put(y + 2 + i, row)
+            y += 3 + len(rows)
             put(y, "EVENTS".ljust(width), curses.A_REVERSE)
             room = height - y - 1
             for i, event in enumerate(list(state.events)[-room:] if room > 0 else []):
@@ -188,7 +221,7 @@ def main():
     if args.once:
         if not state.update():
             sys.exit("dashboard.py: no VM running")
-        print(state.summary(), "", state.HEADER, *state.rows(False), "", *state.events, sep="\n")
+        print(state.summary(), *state.memory(120), "", state.HEADER, *state.rows(False), "", *state.events, sep="\n")
         return
     try:
         curses.wrapper(run, state)

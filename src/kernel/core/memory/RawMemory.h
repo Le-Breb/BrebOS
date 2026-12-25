@@ -56,6 +56,16 @@ namespace Memory
 	extern uint* frame_rc;
 	extern uint lowest_free_pe_user;
 	extern uint lowest_free_frame;
+	extern uint num_fixed_frames; // First frames, holding the kernel and its tables. Never allocated
+	extern uint num_ram_frames; // -1 if unknown
+	extern uint num_used_frames; // Within the RAM, fixed ones excluded
+
+	// Frames which are not RAM (e.g. device memory) are not counted
+	inline void count_frame(uint frame_id, int diff)
+	{
+		if (frame_id >= num_fixed_frames && frame_id < num_ram_frames)
+			num_used_frames += diff;
+	}
 	extern uint* stack_top_ptr;
 	extern uint* lowest_free_pe; // Pointer to kernel_process.lowest_free_pe
 
