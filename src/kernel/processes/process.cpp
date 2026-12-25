@@ -318,9 +318,9 @@ void Process::copy_page_to_other_process_shared(const Process* other, uint page_
 
 pid_t Process::fork()
 {
-    auto child_pid = Scheduler::get_free_pid();
-    if (child_pid == -1)
-        return -1;
+    const pid_t child_pid = Scheduler::get_free_pid();
+    if (child_pid == MAX_PROCESSES)
+        return -1; // No PID available
 
     // Allocate PDT and page tables
     auto child_page_tables = (Memory::page_table_t*)Memory::calloca(768, sizeof(Memory::page_table_t), true);
