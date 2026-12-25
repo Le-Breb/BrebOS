@@ -18,8 +18,8 @@ struct context
     int argc;
     char **argv;
     struct list_var *list_var;
-    int pipes[2][2];
-    int input_pipe_set, pipe_index, number_of_pipes, stdout_save, stdin_save;
+#pragma region k_adapted // Removed pipe related fields
+#pragma endregion
     int shall_exit;
     enum break_type break_type;
     int loop_level, break_count;
