@@ -3,7 +3,9 @@
 char *read_output(const int pipefd[])
 {
     const size_t read_step = 1024;
-    size_t buffer_size = read_step;
+#pragma region k_adapted // Keep room for a whole read and the null terminator, reads can be partial
+    size_t buffer_size = read_step + 1;
+#pragma endregion
     char *substitution = (char*)malloc(buffer_size);
     size_t total_read = 0;
 
@@ -11,11 +13,13 @@ char *read_output(const int pipefd[])
     while ((nread = read(pipefd[0], substitution + total_read, read_step)) > 0)
     {
         total_read += nread;
-        if ((size_t)nread == read_step)
+#pragma region k_adapted // Same as above
+        if (buffer_size - total_read < read_step + 1)
         {
-            buffer_size += read_step;
+            buffer_size = 2 * buffer_size + read_step;
             substitution = (char*)realloc(substitution, buffer_size);
         }
+#pragma endregion
     }
 
     if (nread == -1)
@@ -50,9 +54,13 @@ char *substitute(const char *input, const char *argv0)
             errx(1, "execvp failed");
     }
 
+#pragma region k_adapted // Read before waiting, otherwise the child would block forever once the pipe is full
+    close(pipefd[1]);
+    char *output = read_output(pipefd);
+
     int status;
     waitpid(pid, &status, 0);
-    close(pipefd[1]);
 
-    return read_output(pipefd);
+    return output;
+#pragma endregion
 }
