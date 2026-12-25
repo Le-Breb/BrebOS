@@ -5,7 +5,7 @@ SRC = $(shell find -name '*.cpp')
 OBJECTS= $(SRC:%.cpp=$(BUILD_DIR)/%.o)
 CC = i686-brebos-g++
 CFLAGS = -fno-stack-protector -Wall -Wextra -Werror -c \
-		 -MMD -MP -g
+		 -MMD -MP
 CXXFLAGS = -std=c++20
 LDFLAGS =
 AS = nasm
@@ -14,8 +14,8 @@ ifdef RELEASE
 CFLAGS += -O3
 ASFLAGS += -O3
 else
-CFLAGS += -O0
-ASFLAGS += -O0
+CFLAGS += -O0 -g
+ASFLAGS += -O0 -g
 endif
 BUILD_DIR=build
 CPPFLAGS= -I../../libk -I./

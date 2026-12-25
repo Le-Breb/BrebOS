@@ -8,11 +8,11 @@ OBJECTS = $(SRC:%.cpp=$(BUILD_DIR)/%.o)
 
 CXX = g++
 CPPFLAGS = -I. -MMD -MP
-CXXFLAGS = -std=c++20 -Wall -Wextra -Werror -g
+CXXFLAGS = -std=c++20 -Wall -Wextra -Werror
 ifdef RELEASE
 CXXFLAGS += -O3
 else
-CXXFLAGS += -O0
+CXXFLAGS += -O0 -g
 endif
 
 all: $(BUILD_DIR)/$(EXEC_NAME)

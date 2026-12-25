@@ -10,9 +10,8 @@ ASFLAGS = -f elf32
 LDFLAGS = -m elf_i386
 
 ifdef RELEASE
-CFLAGS += -O3 -g
-ASFLAGS += -O3 -g
-LDFLAGS += -g
+CFLAGS += -O3
+ASFLAGS += -O3
 else
 CFLAGS += -O0 -g
 ASFLAGS += -O0 -g
