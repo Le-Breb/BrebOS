@@ -17,8 +17,7 @@ int main()
     catch (std::exception& e)
     {
         caught = true;
-        std::cout << "Exception succesffully catched, with the following error \
-            message: " << e.what() << std::endl;
+        std::cout << "Exception successfully caught, with the following error message: " << e.what() << std::endl;
     }
 
     if (!caught)
