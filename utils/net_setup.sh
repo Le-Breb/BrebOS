@@ -3,6 +3,7 @@ set -e
 
 # Network settings
 TAP_IF="tap0"
+TAP_OWNER="${SUDO_USER:-$(id -un)}" # QEMU runs unprivileged and must own the TAP
 SUBNET="192.168.100.0/24"
 GATEWAY="192.168.100.1"
 DHCP_RANGE="192.168.100.10,192.168.100.100,12h"
@@ -16,7 +17,7 @@ echo "Using primary interface: $PRIMARY_IFACE"
 # Create TAP interface
 if ! ip link show "$TAP_IF" > /dev/null 2>&1; then
     echo "Creating TAP interface: $TAP_IF"
-    sudo ip tuntap add dev "$TAP_IF" mode tap
+    sudo ip tuntap add dev "$TAP_IF" mode tap user "$TAP_OWNER"
 fi
 
 # Assign IP to TAP
