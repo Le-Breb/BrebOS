@@ -33,6 +33,8 @@ BrebOS is a hand made x86 32 bits OS made for learning and fun!
 It is designed to work under QEMU, but it has also successfully been tested on a Lenovo IdeaPad 320!<br>
 BrebOS is written in C++ and ASM_x86.
 
+![BrebOS demo: boot, then a few shell commands](docs/demo.gif)
+
 ### Creation process
 
 I realized the setup of the kernel thanks to https://littleosbook.github.io/. Then, I used the developper's best friend,
