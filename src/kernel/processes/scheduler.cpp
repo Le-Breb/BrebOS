@@ -141,6 +141,8 @@ void Scheduler::relinquish_first_ready_process()
                          PIT::cycles_to_us(proc->cpu_cycles));
 
     proc->release();
+    if (!(proc->flags & P_EXEC)) // Otherwise children have been given to the exec replacement
+        reparent_children_to_init(*proc);
 
     // Nobody is waiting for this process to terminate, thus it's a zombie
     if (!processes[proc->ppid]->is_waiting_for_any_child_to_terminate && !proc->is_waited_by_parent && !(proc->flags & P_EXEC))
@@ -696,13 +698,19 @@ bool Scheduler::signal_handling(Process* p)
     return false;
 }
 
-void Scheduler::reparent_process_to_init(Process* p)
+void Scheduler::reparent_children_to_init(Process& p)
 {
-    p->ppid = init_pid;
-    p->set_flag(P_ZOMBIE);
     Process* init = processes[init_pid];
-    init->children.add(p->pid);
-    get_process(p->ppid)->children.remove(p->pid);
+    for (const auto& child_id : p.children)
+    {
+        Process* child = processes[child_id];
+        child->ppid = init_pid;
+        child->is_waited_by_parent = false; // Was about the previous parent
+        init->children.add(child_id);
+        if (child->is_zombie())
+            init->kill(SIGCHLD); // Already terminated: init has to reap it
+    }
+    p.children.clear();
 }
 
 void Scheduler::delete_exec_processes()
@@ -738,11 +746,6 @@ void Scheduler::on_process_terminated(Process& p)
             p.is_waited_by_parent = processes[p.ppid]->is_waiting_for_any_child_to_terminate = false;
             processes_to_free->add(&p);
         }
-
-        // Make children orphans
-        for (const auto& child_id : p.children)
-            reparent_process_to_init(processes[child_id]);
-        p.children.clear();
     }
 
     // Do NOT free process here, it will be done in wait

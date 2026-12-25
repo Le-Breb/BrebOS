@@ -85,7 +85,7 @@ private:
 
 	static bool signal_handling(Process* p);
 
-	static void reparent_process_to_init(Process* p);
+	static void reparent_children_to_init(Process& p);
 
 	static void delete_exec_processes();
 
