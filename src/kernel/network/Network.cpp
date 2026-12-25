@@ -37,6 +37,11 @@ void Network::run()
     DHCP::send_discover(); // Ask for an IP address
 }
 
+bool Network::is_up()
+{
+    return nic != nullptr;
+}
+
 void Network::send_packet(const Ethernet::packet_info* packet)
 {
     // Unknown destination MAC address

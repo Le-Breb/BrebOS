@@ -10,6 +10,7 @@
 #include "stdarg.h"
 #include "../file_management/FS.h"
 #include "../network/HTTP.h"
+#include "../network/Network.h"
 #include <errno.h>
 #include <bits/wint_t.h>
 
@@ -206,13 +207,20 @@ void Syscall::dispatcher(const cpu_state_t* cpu_state, const stack_state_t* stac
     irrecoverable_error("unreachable code reached");
 }
 
-Syscall::SyscallResult Syscall::wget(const cpu_state_t* cpu_state)
+Syscall::SyscallResult Syscall::wget(cpu_state_t* cpu_state)
 {
+    if (!Network::is_up())
+    {
+        cpu_state->eax = -ENETDOWN;
+        return SyscallResult::ReturnToUser;
+    }
+
     const char* uri = (const char*)cpu_state->ebx;
     const char* hostname = (const char*)cpu_state->ecx;
     const auto port = (uint16_t)cpu_state->edx;
     auto http = new HTTP{hostname, port};
     http->send_get(uri);
+    cpu_state->eax = 0;
 
     return SyscallResult::ReturnToUser;
 }

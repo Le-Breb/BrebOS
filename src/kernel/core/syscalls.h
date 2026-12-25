@@ -39,7 +39,7 @@ class Syscall
 
 	static SyscallResult dns(const cpu_state_t* cpu_state);
 
-	static SyscallResult wget(const cpu_state_t* cpu_state);
+	static SyscallResult wget(cpu_state_t* cpu_state);
 
 	static SyscallResult wait_pid(Process* p);
 

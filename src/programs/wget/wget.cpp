@@ -10,9 +10,12 @@ struct wget_args
     uint16_t port;
 };
 
-void wget(const wget_args* args)
+// Returns 0 on success, -errno on failure
+int wget(const wget_args* args)
 {
-    __asm__ volatile("int $0x80" :  : "a"(15), "b"(args->uri), "c"(args->hostname), "d"(args->port));
+    int ret;
+    __asm__ volatile("int $0x80" : "=a"(ret) : "a"(15), "b"(args->uri), "c"(args->hostname), "d"(args->port) : "memory");
+    return ret;
 }
 
 void usage_err()
@@ -110,7 +113,13 @@ int main(int argc, char* argv[])
         return 1;
     }
     if (parsing != PARSING_EXIT)
-        wget(&args);
+    {
+        if (const int err = wget(&args); err < 0)
+        {
+            fprintf(stderr, "wget: %s\n", strerror(-err));
+            return 1;
+        }
+    }
 
     return 0;
 }

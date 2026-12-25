@@ -30,6 +30,9 @@ public:
 
     static void run();
 
+    // Whether the network card was started, i.e. whether packets can be sent
+    [[nodiscard]] static bool is_up();
+
     static void send_packet(const Ethernet::packet_info* packet);
 
     /*** Compute Internet Checksum for "count" bytes
