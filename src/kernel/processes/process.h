@@ -168,6 +168,10 @@ private:
 		Memory::pdt_t* pdt, stack_state_t* stack_state, uint priority, pid_t pid,
 		pid_t ppid, Elf32_Addr k_stack_top);
 
+	/** Release resources associated with the process. Process shall be terminated, and destructed or marked a zombie
+	 * right after **/
+	void release();
+
 	/**
 	 * Loads a flat binary in memory
 	 *

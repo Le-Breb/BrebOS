@@ -68,13 +68,9 @@ Process::~Process()
 
     memtree.free_all(this);
 
-    // Close open file descriptors
     for (const auto& file_desc : file_descriptors)
-    {
-        if (!file_desc)
-            continue;
-        close(file_desc->fd);
-    }
+        if (file_desc)
+            irrecoverable_error("Freeing a process which has open file descriptors");
 
     for (const auto& sa : oldact)
         delete sa;
@@ -123,6 +119,20 @@ Process::Process(char* bin_path, uint lowest_free_pe, Memory::page_table_t* page
 
     signals_contexts.push({{}, {}, sigset_t{}}); // By default, no signal is blocked
     signal_top_level_block_mask = &signals_contexts.peek()->blocked_mask;
+}
+
+void Process::release()
+{
+    if (!is_terminated())
+        irrecoverable_error("%s called though process is not terminated (pid: %d)", __PRETTY_FUNCTION__, pid);
+
+    // Close open file descriptors
+    for (const auto& file_desc : file_descriptors)
+    {
+        if (!file_desc)
+            continue;
+        close(file_desc->fd);
+    }
 }
 
 int Process::get_free_fd()

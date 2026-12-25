@@ -89,12 +89,14 @@ Process* Scheduler::get_next_process()
 
 void Scheduler::relinquish_first_ready_process()
 {
-    pid_t pid = running_process = ready_queue->getFirst();
+    const pid_t pid = running_process = ready_queue->getFirst();
     Process* proc = processes[pid];
 
     // Do not dequeue to prevent from excluding the exec replacement from the ready queue
     if (!(proc->flags & P_EXEC))
         ready_queue->dequeue();
+
+    proc->release();
 
     // Nobody is waiting for this process to terminate, thus it's a zombie
     if (!processes[proc->ppid]->is_waiting_for_any_child_to_terminate && !proc->is_waited_by_parent && !(proc->flags & P_EXEC))
