@@ -38,6 +38,8 @@ public:
 
     // When read returns 0, should we wait for new data ?
     [[nodiscard]] virtual bool should_wait_for_data_on_read() const = 0;
+    // When write returns 0, should we wait for free space ?
+    [[nodiscard]] virtual bool should_wait_for_data_on_write() const = 0;
     [[nodiscard]] virtual int get_write_fd() const = 0;
     [[nodiscard]] virtual int get_read_fd() const = 0;
 };
@@ -51,6 +53,7 @@ public:
     int write(void* buf, uint count) override;
     int fstat(struct stat* statbuf) override;
     [[nodiscard]] bool should_wait_for_data_on_read() const override;
+    [[nodiscard]] bool should_wait_for_data_on_write() const override;
     [[nodiscard]] int get_write_fd() const override;
     [[nodiscard]] int get_read_fd() const override;
 
@@ -72,6 +75,7 @@ public:
     int write(void* buf, uint count) override;
     int fstat(struct stat* statbuf) override;
     [[nodiscard]] bool should_wait_for_data_on_read() const override;
+    [[nodiscard]] bool should_wait_for_data_on_write() const override;
     [[nodiscard]] int get_write_fd() const override;
     [[nodiscard]] int get_read_fd() const override;
 };
@@ -95,6 +99,7 @@ public:
     int write(void* buf, uint count) override;
     int fstat(struct stat* statbuf) override;
     [[nodiscard]] bool should_wait_for_data_on_read() const override;
+    [[nodiscard]] bool should_wait_for_data_on_write() const override;
     [[nodiscard]] int get_write_fd() const override;
     [[nodiscard]] int get_read_fd() const override;
 

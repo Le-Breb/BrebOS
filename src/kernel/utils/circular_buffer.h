@@ -33,6 +33,9 @@ public:
    section* read(size_t n);
 
     size_t write(T* buf, size_t n);
+
+    [[nodiscard]]
+    bool full() const;
 };
 
 #include "circular_buffer.hxx"

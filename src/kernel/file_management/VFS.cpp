@@ -427,35 +427,57 @@ void* VFS::load_file(Inode* inode, uint offset, uint length)
 
 int VFS::read(int fd, uint length, void* buf)
 {
-	auto f = file_descriptors[fd];
-	if (!f)
-		return -EBADF; // fd not open
-
-	int r = f->read(buf, length);
-
-	if (r == 0 && f->should_wait_for_data_on_read())
+	while (true)
 	{
-		Scheduler::do_read_wait(Scheduler::get_running_process_pid(), f->get_write_fd());
-		return read(fd, length - r, (char*)buf + r);
-	}
+		int waited_fd;
+		{
+			// Must be released before waiting: if a signal kills us meanwhile, our stack is never unwound and the
+			// reference would leak
+			const auto f = file_descriptors[fd];
+			if (!f)
+				return -EBADF; // fd not open
 
-	return r;
+			const int status = f->read(buf, length);
+			waited_fd = f->get_write_fd();
+
+			if (status != 0 || !f->should_wait_for_data_on_read())
+			{
+				if (status > 0 && waited_fd != -1)
+					Scheduler::wake_up_rw_waiting_processes(fd, waited_fd);
+				return status;
+			}
+		}
+
+		Scheduler::do_rw_wait(Scheduler::get_running_process_pid(), waited_fd);
+	}
 }
 
 int VFS::write(int fd, void* buf, uint count)
 {
-	auto f = file_descriptors[fd];
-	if (!f)
-		return -EBADF; // fd not open
+	while (true)
+	{
+		int waited_fd;
+		{
+			// Must be released before waiting, see read
+			const auto f = file_descriptors[fd];
+			if (!f)
+				return -EBADF; // fd not open
 
-	int status = f->write(buf, count);
-	if (status == -EPIPE)
-		Scheduler::get_running_process()->kill(SIGPIPE);
+			const int status = f->write(buf, count);
+			if (status == -EPIPE)
+				Scheduler::get_running_process()->kill(SIGPIPE);
+			waited_fd = f->get_read_fd();
 
-	if (status > 0 && f->get_read_fd() != -1)
-		Scheduler::wake_up_read_waiting_processes(fd, f->get_read_fd());
+			if (count == 0 || status != 0 || !f->should_wait_for_data_on_write())
+			{
+				if (status > 0 && waited_fd != -1)
+					Scheduler::wake_up_rw_waiting_processes(fd, waited_fd);
+				return status;
+			}
+		}
 
-	return status;
+		Scheduler::do_rw_wait(Scheduler::get_running_process_pid(), waited_fd);
+	}
 }
 
 int VFS::close(int fd)
@@ -471,7 +493,8 @@ int VFS::close(int fd)
 		file_descriptors[fd] = nullptr;
 		lowest_free_fd = min(lowest_free_fd, fd);
 		if (write_fd != -1 && read_fd != -1)
-			Scheduler::wake_up_read_waiting_processes(write_fd, read_fd);
+			// Processes wait on the opposite end's fd, i.e. the one being closed
+			Scheduler::wake_up_rw_waiting_processes(fd, fd == write_fd ? read_fd : write_fd);
 	}
 
 	return 0; // Success

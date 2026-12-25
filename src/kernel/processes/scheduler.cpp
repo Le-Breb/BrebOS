@@ -15,7 +15,7 @@ queue<pid_t, MAX_PROCESSES>* Scheduler::ready_queue{};
 queue<pid_t, MAX_PROCESSES>* Scheduler::waiting_queue{};
 Process* Scheduler::processes[MAX_PROCESSES] {};
 MinHeap<Scheduler::asleep_process>* Scheduler::sleeping_processes{};
-list<Scheduler::proc_waiting_for_read>* Scheduler::processes_waiting_for_read{};
+list<Scheduler::proc_waiting_for_rw>* Scheduler::processes_waiting_for_rw{};
 list<Process*>* Scheduler::exec_processes_to_free{};
 list<Process*>* Scheduler::processes_to_free{};
 void* Scheduler::stack_switch_stack_top = nullptr;
@@ -56,8 +56,8 @@ Process* Scheduler::get_next_process()
             set_first_ready_process_asleep_waiting_process();
         else if (proc->is_sleeping())
             ready_queue->dequeue();
-        else if (proc->is_waiting_read())
-            set_first_ready_process_asleep_waiting_read();
+        else if (proc->is_waiting_rw())
+            set_first_ready_process_asleep_waiting_rw();
         else
         {
             if (proc->exec_running())
@@ -125,7 +125,7 @@ void Scheduler::set_first_ready_process_asleep_waiting_process()
     // Nothing else to do, the rest has already been done in register_process_wait
 }
 
-void Scheduler::set_first_ready_process_asleep_waiting_read()
+void Scheduler::set_first_ready_process_asleep_waiting_rw()
 {
     running_process = ready_queue->dequeue();
     // Nothing else to do, the rest has already been done in register_process_wait
@@ -202,23 +202,27 @@ void Scheduler::resume_syscall_handler(Process* p)
     Interrupts::resume_syscall_handler_asm(&p->k_cpu_state, &p->k_stack_state);
 }
 
-void Scheduler::do_read_wait(pid_t process_pid, int fd)
+void Scheduler::do_rw_wait(pid_t process_pid, int fd)
 {
-    processes_waiting_for_read->add({process_pid, fd});
-    processes[process_pid]->set_flag(P_WAITING_READ);
+    processes_waiting_for_rw->add({process_pid, fd});
+    processes[process_pid]->set_flag(P_WAITING_RW);
 
+    critical_section_preempt_exit = true;
     TRIGGER_TIMER_INTERRUPT
+
+    // We are back in the syscall, but interrupt_timer released the lock
+    preemption_lock = true;
 }
 
-void Scheduler::wake_up_read_waiting_processes(int write_fd, int read_fd)
+void Scheduler::wake_up_rw_waiting_processes(int waited_fd, int waiting_fd)
 {
-    if (write_fd == -1 || read_fd == -1)
+    if (waited_fd == -1 || waiting_fd == -1)
         irrecoverable_error("%s: write fd or read fd is -1", __FUNCTION__);
 
-    list<proc_waiting_for_read> to_be_resumed{};
-    for (auto& pwfr : *processes_waiting_for_read)
+    list<proc_waiting_for_rw> to_be_resumed{};
+    for (auto& pwfr : *processes_waiting_for_rw)
     {
-        if (pwfr.fd != write_fd)
+        if (pwfr.fd != waited_fd)
             continue;
 
         to_be_resumed.add(pwfr);
@@ -227,9 +231,9 @@ void Scheduler::wake_up_read_waiting_processes(int write_fd, int read_fd)
     // A second loop is required to remove entries so that we do not modify the list as we walk through it
     for (const auto tbr : to_be_resumed)
     {
-        processes_waiting_for_read->remove(tbr);
+        processes_waiting_for_rw->remove(tbr);
         Process* proc = processes[tbr.pid];
-        proc->flags &= ~P_WAITING_READ;
+        proc->flags &= ~P_WAITING_RW;
         ready_queue->enqueue(proc->pid);
     }
 }
@@ -371,7 +375,7 @@ void Scheduler::init()
     ready_queue = new queue<pid_t, MAX_PROCESSES>();
     waiting_queue = new queue<pid_t, MAX_PROCESSES>();
     sleeping_processes = new MinHeap<asleep_process>(MAX_PROCESSES);
-    processes_waiting_for_read  = new list<proc_waiting_for_read>();
+    processes_waiting_for_rw  = new list<proc_waiting_for_rw>();
     exec_processes_to_free = new list<Process*>();
     processes_to_free = new list<Process*>();
 
@@ -385,7 +389,7 @@ void Scheduler::shutdown()
     delete ready_queue;
     delete waiting_queue;
     delete sleeping_processes;
-    delete processes_waiting_for_read;
+    delete processes_waiting_for_rw;
     delete exec_processes_to_free;
     delete processes_to_free;
 }

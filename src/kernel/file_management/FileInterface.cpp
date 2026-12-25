@@ -148,6 +148,11 @@ bool File::should_wait_for_data_on_read() const
     return false;
 }
 
+bool File::should_wait_for_data_on_write() const
+{
+    return false;
+}
+
 int File::get_write_fd() const
 {
     return -1;
@@ -205,6 +210,11 @@ int TTY::fstat([[maybe_unused]] struct stat* statbuf)
 bool TTY::should_wait_for_data_on_read() const
 {
     return false; // Not handled for now
+}
+
+bool TTY::should_wait_for_data_on_write() const
+{
+    return false;
 }
 
 int TTY::get_write_fd() const
@@ -290,6 +300,11 @@ bool Pipe::should_wait_for_data_on_read() const
     if (end == Write)
         irrecoverable_error("%s: shouldn't be called on pipe write end", __FUNCTION__);
     return other_end;
+}
+
+bool Pipe::should_wait_for_data_on_write() const
+{
+    return buf->full();
 }
 
 int Pipe::get_write_fd() const

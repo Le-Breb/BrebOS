@@ -63,3 +63,9 @@ size_t CircularBuffer<T>::write(T* buf, size_t n)
     size += n;
     return n;
 }
+
+template <typename T>
+bool CircularBuffer<T>::full() const
+{
+    return size == capacity;
+}

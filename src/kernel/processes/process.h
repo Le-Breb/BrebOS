@@ -29,8 +29,8 @@
 #define P_SLEEPING 32
 // Process is about to be replaced because of an exec
 #define P_EXEC 64
-// Process is waiting for new data after calling read()
-#define P_WAITING_READ 128
+// Process is waiting after calling read or write (typically for pipes)
+#define P_WAITING_RW 128
 
 #define INIT_ERR_RET_VAL 127
 
@@ -224,8 +224,8 @@ public:
 	/** Checks whether the program is waiting for another program to terminate */
 	[[nodiscard]] bool is_waiting_program() const;
 
-	/** Checks whether the program is waiting for new data after a call to read() **/
-	[[nodiscard]] bool is_waiting_read() const;
+	/** Checks whether the program is waiting after a call to read() or write() **/
+	[[nodiscard]] bool is_waiting_rw() const;
 
 	[[nodiscard]] bool is_sleeping() const;
 
