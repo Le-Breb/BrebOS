@@ -157,7 +157,9 @@ void exec_redir_input(EXEC_PROTOTYPE)
 
     // restore
     dup2_(fd_save, fd);
-    close(fd);
+#pragma region k_adapted // Was closing fd
+    close(fd_save);
+#pragma endregion
 }
 
 // >&  or <&
