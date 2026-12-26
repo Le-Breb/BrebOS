@@ -317,8 +317,17 @@ public:
 	[[nodiscard]]
 	int proc_to_sys_fd(int fd) const;
 
+	/**
+	 * Marks a signal as pending
+	 * @param signal signal number. 0 does nothing
+	 * @return 0 on success, -EINVAL if the signal is invalid or not supported
+	 */
 	int kill(int signal);
 
+	/**
+	 * Sets the action of a signal
+	 * @return previous action, SIG_ERR if the signal is invalid or its action can't be changed
+	 */
 	__sighandler register_signal_handler(int signal, __sighandler handler);
 
 	void signal_context_save(int signal);

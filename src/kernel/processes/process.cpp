@@ -671,20 +671,25 @@ int Process::kill(int signal)
         kill(SIGQUIT);
         return -1;
     }
-    if (signal > HIGHEST_SIGNAL)
+    if (signal == 0)
+        return 0; // Only checks that the process exists, which the caller did
+    if (signal < 0 || signal > HIGHEST_SIGNAL)
     {
         printf_warn("%s: Signal %d is not supported yet, ignoring it", __PRETTY_FUNCTION__, signal);
         return -EINVAL;
     }
     
     const auto signo = signal - 1;
-    pending_signals.__sig[signo / (8  * sizeof(unsigned long))] |= 1 << (signo % (8 * sizeof(unsigned long)));
+    pending_signals.__sig[signo / (8  * sizeof(unsigned long))] |= 1UL << (signo % (8 * sizeof(unsigned long)));
 
     return 0;
 }
 
 __sighandler Process::register_signal_handler(int signal, __sighandler handler)
 {
+    if (signal < 1 || signal > HIGHEST_SIGNAL || signal == SIGKILL) // SIGKILL can't be caught nor ignored
+        return SIG_ERR;
+
     auto prev = signal_action[signal];
     if (handler == SIG_IGN)
         signal_action[signal] = SIG_IGN;
@@ -831,7 +836,7 @@ int Process::isatty(int fd) const
 
 int Process::sigaction(int signum, const struct sigaction* act, struct sigaction* old_act)
 {
-    if (signum > HIGHEST_SIGNAL)
+    if (signum < 1 || signum > HIGHEST_SIGNAL)
     {
         if (signum == SIGCANCEL)
         {
@@ -842,7 +847,7 @@ int Process::sigaction(int signum, const struct sigaction* act, struct sigaction
             // An error is raised in @kill if the signal is actually used though
             return 0;
         }
-        printf_warn("%s: Signal not supported (signum (%d) > HIGHEST_SIGNAL (%d))",  __PRETTY_FUNCTION__, signum, HIGHEST_SIGNAL);
+        printf_warn("%s: Signal not supported (signum (%d) not in [1, %d])",  __PRETTY_FUNCTION__, signum, HIGHEST_SIGNAL);
         return -EINVAL;
     }
 
@@ -865,9 +870,8 @@ int Process::sigaction(int signum, const struct sigaction* act, struct sigaction
     // Register signal new action
     auto prev = register_signal_handler(signum, act->sa_handler);
 
-    if ((int)prev < 0)
-        return (int)prev;
-
+    if (prev == SIG_ERR)
+        return -EINVAL;
 
     struct sigaction* sig_old_act = oldact[signum];
     if (!oldact[signum]) // If no oldact for current signal, build one
