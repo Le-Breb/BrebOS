@@ -198,7 +198,10 @@ void interrupt_handler(uint kesp, cpu_state_t cpu_state, uint interrupt, stack_s
 		case InterruptNumber::SYSCALL:
 			Syscall::dispatcher(&cpu_state, &stack_state);
 		default:
-			Interrupts::dynamic_interrupt_dispatcher(interrupt, &cpu_state, &stack_state);
+			if (interrupt <= InterruptNumber::LAST_EXCEPTION)
+				Interrupts::exception_handler(interrupt, &stack_state);
+			else
+				Interrupts::dynamic_interrupt_dispatcher(interrupt, &cpu_state, &stack_state);
 			break;
 	}
 
@@ -328,3 +331,34 @@ void Interrupts::invalid_opcode(const stack_state_t* stack_state)
 	irrecoverable_error("Invalid opcode at address 0x%x in kernel", stack_state->eip);
 }
 
+void Interrupts::exception_handler(uint exception, const stack_state_t* stack_state)
+{
+	struct exception_info
+	{
+		const char* name;
+		int signal; // 0 if the running process is not responsible for the exception
+	};
+	// https://wiki.osdev.org/Exceptions. Exceptions with a dedicated handler are not expected here
+	static constexpr exception_info exceptions[] = {
+		{"Division error", SIGFPE}, {"Debug", SIGTRAP}, {"Non-maskable interrupt", 0}, {"Breakpoint", SIGTRAP},
+		{"Overflow", SIGSEGV}, {"Bound range exceeded", SIGSEGV}, {"Invalid opcode", SIGILL},
+		{"Device not available", SIGSEGV}, {"Double fault", 0}, {"Coprocessor segment overrun", SIGFPE},
+		{"Invalid TSS", 0}, {"Segment not present", SIGBUS}, {"Stack-segment fault", SIGBUS},
+		{"General protection fault", SIGSEGV}, {"Page fault", SIGSEGV}, {"Reserved exception", 0},
+		{"x87 floating-point exception", SIGFPE}, {"Alignment check", SIGBUS}, {"Machine check", 0},
+		{"SIMD floating-point exception", SIGFPE}
+	};
+	constexpr uint num_exceptions = sizeof(exceptions) / sizeof(exceptions[0]);
+	const auto [name, signal] = exception < num_exceptions ? exceptions[exception] : exception_info{"Reserved exception", 0};
+
+	const bool in_userland = stack_state->cs & 3;
+	if (!in_userland || !signal)
+		irrecoverable_error("%s (exception %u) at address 0x%x in %s", name, exception, stack_state->eip,
+		                    in_userland ? "userland" : "kernel");
+
+	Process* running_process = Scheduler::get_running_process();
+	printf_error("%s at address 0x%x by program '%s'. Aborting", name, stack_state->eip, running_process->get_name());
+	FB::flush();
+	running_process->terminate_with_signal(signal);
+	TRIGGER_TIMER_INTERRUPT
+}

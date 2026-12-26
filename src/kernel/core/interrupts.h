@@ -117,6 +117,14 @@ public:
 	static void debug_handler(const cpu_state_t* cpu_state, const stack_state_t* stack_state);
 
 	static void invalid_opcode(const stack_state_t* stack_state);
+
+	/**
+	 * Handles CPU exceptions that do not have a dedicated handler: terminates the process if it occurred in userland,
+	 * panics otherwise
+	 * @param exception exception vector
+	 * @param stack_state stack state
+	 */
+	static void exception_handler(uint exception, const stack_state_t* stack_state);
 };
 
 #endif /* INCLUDE_INTERRUPTS_H */
