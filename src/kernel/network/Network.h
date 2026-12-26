@@ -6,6 +6,7 @@
 class Network
 {
     static E1000* nic;
+    static bool ip_received;
 
 public:
     static uint8_t ip[IPV4_ADDR_LEN];

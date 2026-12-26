@@ -9,6 +9,7 @@
 #include "../core/fb.h"
 
 E1000* Network::nic = nullptr;
+bool Network::ip_received = false;
 uint8_t Network::ip[IPV4_ADDR_LEN] = {0, 0, 0, 0};
 uint8_t Network::null_ip[IPV4_ADDR_LEN] = {};
 uint8_t Network::gateway_ip[IPV4_ADDR_LEN] = {0, 0, 0, 0};
@@ -45,7 +46,7 @@ void Network::run()
 
 bool Network::is_up()
 {
-    return nic != nullptr;
+    return nic != nullptr && ip_received;
 }
 
 void Network::send_packet(const Ethernet::packet_info* packet)
@@ -120,6 +121,8 @@ void Network::on_ip_received(const uint8_t ip[4], const uint8_t gateway_ip[IPV4_
 {
     memcpy(Network::ip, ip, IPV4_ADDR_LEN);
     memcpy(Network::gateway_ip, gateway_ip, IPV4_ADDR_LEN);
+
+    ip_received = true;
 
     FB::write("Received IP: ");
     FB::set_fg(FB_YELLOW);
