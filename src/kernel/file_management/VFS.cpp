@@ -211,12 +211,13 @@ Result<SharedPointer<Dentry>> VFS::browse_to(const PathView& path, const SharedP
 	// Note: error messages print path.data(), the whole underlying string, as path may not be null terminated
 	SharedPointer<Dentry> dentry = Dentry::follow_mount(starting_point);
 	auto token = path.begin();
+	const auto parent_of = [](const SharedPointer<Dentry>& d) { return d->parent ? d->parent : d; }; // /.. is / itself
 
 	// Browse cached dentries as much as possible
 	while (token != path.end())
 	{
 		const PathView::Component& name = *token;
-		SharedPointer<Dentry> next_entry = name == "." ? dentry : name == ".." ? dentry->parent : get_cached_dentry(dentry, name);
+		SharedPointer<Dentry> next_entry = name == "." ? dentry : name == ".." ? parent_of(dentry) : get_cached_dentry(dentry, name);
 		if (!next_entry) //  Nothing found in cache
 			break;
 
@@ -249,7 +250,7 @@ Result<SharedPointer<Dentry>> VFS::browse_to(const PathView& path, const SharedP
 		if (name == ".")
 			next_entry = dentry;
 		else if (name == "..")
-			next_entry = dentry->parent;
+			next_entry = parent_of(dentry);
 		else
 		{
 			// Ask the FS dentry belongs to, which changes when crossing a mount point
@@ -448,7 +449,7 @@ int VFS::read(int fd, uint length, void* buf)
 			const int status = f->read(buf, length);
 			waited_fd = f->get_write_fd();
 
-			if (status != 0 || !f->should_wait_for_data_on_read())
+			if (length == 0 || status != 0 || !f->should_wait_for_data_on_read())
 			{
 				if (status > 0 && waited_fd != -1)
 					Scheduler::wake_up_rw_waiting_processes(fd, waited_fd);

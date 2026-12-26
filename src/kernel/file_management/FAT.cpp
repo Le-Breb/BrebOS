@@ -92,6 +92,8 @@ Status RawIO::advance_in_cluster_chain(uint num_clusters)
         const uint table_value = TRY(get_table_value());
         if (table_value >= CLUSTER_MIN_EOC)
             return Status::failure("cannot advance in cluster chain, EOC reached");
+        if (table_value < 2)
+            return Status::failure("cannot advance in cluster chain, invalid cluster %u", table_value);
         change_active_cluster(table_value);
     }
     return Status::success();
@@ -505,7 +507,7 @@ Result<uint*> FAT::get_free_clusters(size_t n) const
     return MAKE_ERR("Not enough free clusters found, requested %zu, found %zu", n, free_clusters_found);
 }
 
-FAT::FAT(BlockDevice* dev, fat_BS_t* bs) : FS(FAT_SECTOR_SIZE, dev),
+FAT::FAT(BlockDevice* dev, const fat_BS_t* bs, uint start_lba) : FS(FAT_SECTOR_SIZE, dev),
                                            bs(*bs),
                                            extBS_32(*(fat_extBS_32*)this->bs.extended_section),
                                            total_sectors((bs->total_sectors_16 == 0)
@@ -518,11 +520,11 @@ FAT::FAT(BlockDevice* dev, fat_BS_t* bs) : FS(FAT_SECTOR_SIZE, dev),
                                                    (bs->bytes_per_sector - 1)) /
                                                bs->bytes_per_sector),
                                            first_data_sector(
-                                               bs->hidden_sector_count +
+                                               start_lba +
                                                bs->reserved_sector_count +
                                                (bs->table_count * fat_size) +
                                                root_dir_sectors),
-                                           first_fat_sector(bs->hidden_sector_count +
+                                           first_fat_sector(start_lba +
                                                bs->reserved_sector_count),
                                            data_sectors(
                                                total_sectors -
@@ -532,7 +534,7 @@ FAT::FAT(BlockDevice* dev, fat_BS_t* bs) : FS(FAT_SECTOR_SIZE, dev),
                                            total_clusters(data_sectors / bs->sectors_per_cluster),
                                            dev_inode(dev->get_inode()),
                                            fsinfo_offset(
-                                               ((uint64_t)bs->hidden_sector_count + extBS_32.fat_info) * FAT_SECTOR_SIZE),
+                                               ((uint64_t)start_lba + extBS_32.fat_info) * FAT_SECTOR_SIZE),
                                            fat_table(dev_inode, first_fat_sector, fat_size, bs->table_count, fsinfo_offset, false),
                                            cached_data(dev_inode)
 {
@@ -589,18 +591,13 @@ Result<FAT*> FAT::from_block_device(BlockDevice* dev, uint start_lba)
     // Every FAT copy must be reachable through the device inode
     const auto ext_boot = (const fat_extBS_32_t*)fat_boot->extended_section;
     const uint fat_size = fat_boot->table_size_16 == 0 ? ext_boot->table_size_32 : fat_boot->table_size_16;
-    const uint64_t fats_end = ((uint64_t)fat_boot->hidden_sector_count + fat_boot->reserved_sector_count +
+    const uint64_t fats_end = ((uint64_t)start_lba + fat_boot->reserved_sector_count +
                                (uint64_t)fat_boot->table_count * fat_size) * FAT_SECTOR_SIZE;
     if (const uint64_t reachable = dev->get_inode()->size; fats_end > reachable)
         return MAKE_ERR("FAT ends at byte %llu of the device, past the %llu bytes reachable through its inode", fats_end,
                         reachable);
 
-    // Copy header in owned memory instead of relying on the current content of buf, which will be modified during
-    // driver execution
-    const auto owned_fat_boot = new fat_BS_t;
-    memcpy(owned_fat_boot, fat_boot, sizeof(fat_BS_t));
-
-    const auto fat = new FAT(dev, owned_fat_boot);
+    const auto fat = new FAT(dev, fat_boot, start_lba); // Copies the boot sector
     if (const Status status = fat->load_fsinfo(); !status.is_ok())
     {
         delete fat;
@@ -1063,6 +1060,7 @@ Status FAT::resize(Inode* inode, uint64_t new_size)
     }
 
     inode->size = new_size; // Update inode size
+    inode->blocks = new_num_data_sectors;
     return Status::success();
 }
 
@@ -1078,6 +1076,7 @@ Status FAT::getdents(Inode* inode, void* buffer, size_t max_size, size_t* bytes_
 
     char lfn[LFN_MAX_TOTAL_LEN + 1]{}; // Zeroed, so that it is null terminated even if entries are corrupted
     bool prev_is_lfn = false;
+    uint64_t lfn_off = 0; // Offset of the first LFN entry of the current file
 
     uint curr_cluster = parent_cluster;
     uint64_t off = 0;
@@ -1096,6 +1095,8 @@ Status FAT::getdents(Inode* inode, void* buffer, size_t max_size, size_t* bytes_
                 else if (entry->is_LFN())
                 {
                     const auto ldr = (LongDirEntry*)entry;
+                    if (ldr->is_EOF())
+                        lfn_off = off;
                     prev_is_lfn = (prev_is_lfn || ldr->is_EOF()) && ldr->copy_name_part(lfn);
                 }
                 else
@@ -1103,7 +1104,12 @@ Status FAT::getdents(Inode* inode, void* buffer, size_t max_size, size_t* bytes_
                     string entry_name = prev_is_lfn ? lfn : entry->get_name();
                     const auto dirent_size = ALIGN_UP(offsetof(struct dirent, d_name) + entry_name.size() + 1, sizeof(struct dirent));
                     if (remaining_bytes() < dirent_size)
-                        return Status::success(); // No more room available in buffer, exit
+                    {
+                        // No more room available in buffer, exit. Next call must start from the long name
+                        if (prev_is_lfn)
+                            fd_off = lfn_off;
+                        return Status::success();
+                    }
                     if (entry_name.size() > __MLIBC_NAME_MAX)
                         irrecoverable_error("%s: file name '%s' is too long to be supported by mlibc", __PRETTY_FUNCTION__, entry_name.c_str());
                     dirent* dirent = (struct dirent*)buf;

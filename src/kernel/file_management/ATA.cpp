@@ -439,7 +439,8 @@ unsigned char ATA::access(unsigned char direction, unsigned char drive, uint lba
         // PIO Write.
         for (i = 0; i < numsects; i++)
         {
-            IDE::polling(channel, 0); // Polling.
+            if ((err = IDE::polling(channel, 1)))
+                return err; // Polling, set error and exit if there is.
             asm("pushw %ds");
             asm("mov %%ax, %%ds"::"a"(selector));
             asm("rep outsw"::"c"(words), "d"(bus), "S"(edi)); // Send Data
@@ -451,7 +452,9 @@ unsigned char ATA::access(unsigned char direction, unsigned char drive, uint lba
                        ATA_CMD_CACHE_FLUSH,
                        ATA_CMD_CACHE_FLUSH_EXT
                    }[lba_mode]);
-        IDE::polling(channel, 0); // Polling.
+        IDE::polling(channel, 0); // Polling. No advanced check, as DRQ is not set after the last sector
+        if (IDE::read(channel, ATA_REG_STATUS) & (ATA_SR_ERR | ATA_SR_DF))
+            return 2;
     }
 
     return 0; // Easy, isn't it?

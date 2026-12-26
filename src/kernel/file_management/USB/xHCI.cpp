@@ -131,7 +131,7 @@ void xHCI::configure_operational_registers()
 
 void xHCI::setup_dcbaa()
 {
-    size_t dcbaa_size = sizeof(uintptr_t) * (XHCI_MAX_DEVICE_SLOTS(cap_regs) + 1);
+    size_t dcbaa_size = sizeof(uint64_t) * (XHCI_MAX_DEVICE_SLOTS(cap_regs) + 1);
 
     if (void* dcbaa_addr = Memory::physically_aligned_malloc(dcbaa_size, XHCI_DEVICE_CONTEXT_ALIGNMENT, XHCI_DEVICE_CONTEXT_BOUNDARY); dcbaa_addr)
         dcbaa = static_cast<uint64_t*>(dcbaa_addr);
@@ -165,12 +165,14 @@ void xHCI::setup_dcbaa()
             irrecoverable_error("%s: physically_aligned_malloc failed", __func__);
 
         // Create scratchpad pages
-        for (uint8_t i = 0; i < max_scratchpad_buffers; i++) {
+        for (uint i = 0; i < max_scratchpad_buffers; i++) {
             void* scratchpad = Memory::physically_aligned_malloc(
                 PAGE_SIZE,
                 XHCI_SCRATCHPAD_BUFFERS_ALIGNMENT,
                 XHCI_SCRATCHPAD_BUFFERS_BOUNDARY
             );
+            if (!scratchpad)
+                irrecoverable_error("%s: physically_aligned_malloc failed", __func__);
 
             scratchpad_array[i] = PHYS_ADDR(Scheduler::get_current_page_tables(), (uintptr_t)scratchpad);
         }

@@ -340,7 +340,7 @@ class FAT : public FS
 	// Checks the FSInfo sector and which of its hints can be maintained
 	Status load_fsinfo();
 
-	explicit FAT(BlockDevice* dev, fat_BS_t* bs);
+	FAT(BlockDevice* dev, const fat_BS_t* bs, uint start_lba);
 
 	/**Splits a string based on '/' separator
 	 *

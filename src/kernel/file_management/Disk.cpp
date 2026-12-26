@@ -31,13 +31,15 @@ Result<Disk::disk_info> Disk::get_partitioning_info(BlockDevice* dev)
         return MAKE_ERR("Failed to read MBR from device %u:%u. Reason: %s", dev->get_major(), dev->get_minor(), read_res.err_msg());
     }
 
+    const MBR_header mbr = *reinterpret_cast<const MBR_header*>(buf);
+    delete[] buf;
+
     // Superfloppy if no MBR signature
-    const MBR_header* mbr = reinterpret_cast<const MBR_header*>(buf);
-    if (mbr->signature != MBR_SIGNATURE)
+    if (mbr.signature != MBR_SIGNATURE)
         return make_ok(disk_info{SuperFloppy, superfloppy_partitions});
 
     // Protective MBR convention: partition entry 0 has type 0xEE
-    if (mbr->entries[0].type == 0xEE)
+    if (mbr.entries[0].type == 0xEE)
     {
         printf_warn("GPT partition scheme detected. GPT is not supported yet, ignoring partitions");
         return make_ok(disk_info{GPT, superfloppy_partitions});
@@ -46,7 +48,7 @@ Result<Disk::disk_info> Disk::get_partitioning_info(BlockDevice* dev)
     // At this point we're left with something that looks like MBR. We must ensure it is actually MBR by sanity checking
     // the entries
     bool has_valid_entry = false;
-    for (const auto& entry : mbr->entries)
+    for (const auto& entry : mbr.entries)
     {
         if ((entry.status == 0x00 || entry.status == 0x80) && entry.num_sectors != 0)
         {
@@ -60,7 +62,7 @@ Result<Disk::disk_info> Disk::get_partitioning_info(BlockDevice* dev)
 
     disk_info info{};
     info.partition_scheme = MBR;
-    for (const auto& entry : mbr->entries)
+    for (const auto& entry : mbr.entries)
     {
         if (entry.type != 0)
         {

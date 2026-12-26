@@ -83,6 +83,7 @@ void FS::init()
 	fs_list = new list<FS*>();
 	block_devices = new list<BlockDevice*>();
 
+	uint num_usb_drives = 0;
 	for (auto& usb_device : USB::get_mass_storage_devices())
 	{
 		auto read_cap_res = SCSI::send_read_capacity_10(&usb_device);
@@ -93,10 +94,16 @@ void FS::init()
 			continue;
 		}
 		const auto [last_lba, block_length] = std::move(read_cap_res).expect();
+		if (block_length != FAT_SECTOR_SIZE)
+		{
+			printf_warn("USB device %u:%u has unsupported %u-byte blocks. Excluding it of FS enumeration",
+						usb_device.device->get_slot(), usb_device.interface_number, block_length);
+			continue;
+		}
 		const uint64_t total_size = (static_cast<uint64_t>(last_lba) + 1) * block_length;
 		const auto usb_dev = new USB_Drive(
 									FAT_SECTOR_SIZE,
-										MKDEV(DEV_USB_MASS_STORAGE_MAJOR, usb_device.interface_number),
+										MKDEV(DEV_USB_MASS_STORAGE_MAJOR, num_usb_drives++),
 										    total_size,
 										    &usb_device);
 		if (!enumerate_block_device(usb_dev))
