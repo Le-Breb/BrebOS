@@ -31,7 +31,13 @@ void Network::run()
     if (PCI::ethernet_card.bus == (uint8_t)-1)
         return; // No network card found
     nic = new E1000(PCI::ethernet_card);
-    nic->start();
+    if (!nic->start())
+    {
+        printf_error("Couldn't start network card");
+        delete nic;
+        nic = nullptr;
+        return;
+    }
     memcpy(mac, nic->getMacAddress(), sizeof(mac));
 
     DHCP::send_discover(); // Ask for an IP address
