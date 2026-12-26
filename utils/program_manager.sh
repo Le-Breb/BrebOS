@@ -29,7 +29,7 @@ case "$ACTION" in
     fi
     mkdir -p "$TARGET_DIR"
     cp "$PROGRAMS_DIR/program_Makefile" "$TARGET_DIR/Makefile"
-    cat > "$TARGET_DIR/main.cpp" << 'EOF'
+    cat > "$TARGET_DIR/$NAME.cpp" << 'EOF'
 int main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[])
 {
     return 0;

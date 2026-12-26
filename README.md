@@ -149,7 +149,7 @@ BrebOS can run C++ programs that *you* write, provided they respect the followin
 
 To add your program, simply follow the following steps:
 - Run `./utils/program_manager.sh add <program_name>`. This creates the directory `src/programs/program_name`. The directory is set up with:
-  - A dummy `main.cpp`. Modify it as you want.
+  - A dummy `program_name.cpp`. Modify it as you want.
   - A Makefile ready to compile your program. Feel free to modify the provided Makefile if needed.
 
 That's all! Yep, you've read well, there's nothing else you have to do! The build system will automatically
