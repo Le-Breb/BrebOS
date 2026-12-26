@@ -31,6 +31,11 @@ public:
 
     virtual ~FileInterface() = default;
     explicit FileInterface(int fd, int flags, uint64_t offset, FileType type);
+
+    // Whether the access mode allows the operation
+    [[nodiscard]] bool is_readable() const;
+    [[nodiscard]] bool is_writable() const;
+
     virtual int read(void* buf, uint count) = 0;
     virtual off_t lseek(off_t offset, int whence) = 0;
     virtual int write(void* buf, uint count) = 0;

@@ -442,6 +442,8 @@ int VFS::read(int fd, uint length, void* buf)
 			const auto f = file_descriptors[fd];
 			if (!f)
 				return -EBADF; // fd not open
+			if (!f->is_readable())
+				return -EBADF;
 
 			const int status = f->read(buf, length);
 			waited_fd = f->get_write_fd();
@@ -468,6 +470,8 @@ int VFS::write(int fd, void* buf, uint count)
 			const auto f = file_descriptors[fd];
 			if (!f)
 				return -EBADF; // fd not open
+			if (!f->is_writable())
+				return -EBADF;
 
 			const int status = f->write(buf, count);
 			if (status == -EPIPE)

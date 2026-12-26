@@ -12,6 +12,18 @@ FileInterface::FileInterface(int fd, int flags, uint64_t offset, FileType type) 
 {
 }
 
+bool FileInterface::is_readable() const
+{
+    const int access_mode = flags & O_ACCMODE;
+    return access_mode == O_RDONLY || access_mode == O_RDWR;
+}
+
+bool FileInterface::is_writable() const
+{
+    const int access_mode = flags & O_ACCMODE;
+    return access_mode == O_WRONLY || access_mode == O_RDWR;
+}
+
 File::File(int fd, int flags, uint64_t offset, const SharedPointer<Inode>& inode) : FileInterface(fd, flags, offset, FileType::File), inode(inode)
 {
 
@@ -328,8 +340,8 @@ Pipe::~Pipe()
 
 void Pipe::create_pipe(int rfd, int wrd, int flags, Pipe* pipes[])
 {
-    Pipe* rp = new Pipe(rfd, wrd, flags, Read);
-    Pipe* wp = new Pipe(rfd, wrd, flags, Write);
+    Pipe* rp = new Pipe(rfd, wrd, flags | O_RDONLY, Read);
+    Pipe* wp = new Pipe(rfd, wrd, flags | O_WRONLY, Write);
     rp->register_other_end(wp);
     wp->register_other_end(rp);
     pipes[0] = rp;
