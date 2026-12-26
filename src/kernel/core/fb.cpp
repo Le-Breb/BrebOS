@@ -82,11 +82,22 @@ void FB::scroll(uint n)
 
 void FB::delchar()
 {
-    if (!caret_x && !caret_y)
-        return;
-    caret_x--;
-    draw_char(' ');
+	if (!caret_x && !caret_y)
+		return;
+
+	// Go back to the end of the previous line if needed
+	if (!caret_x)
+	{
+		caret_y--;
+		caret_x = characters_per_line;
+	}
 	caret_x--;
+
+	// Erase the character. draw_char moves the caret, possibly to the next line
+	const uint x = caret_x, y = caret_y;
+	draw_char(' ');
+	caret_x = x;
+	caret_y = y;
 }
 
 void FB::update_progress_bar(char new_percentage, const void* id)
