@@ -124,14 +124,14 @@ void Network::on_ip_received(const uint8_t ip[4], const uint8_t gateway_ip[IPV4_
 
     ip_received = true;
 
-    FB::write("Received IP: ");
-    FB::set_fg(FB_YELLOW);
-    printf("%d.%d.%d.%d", ip[0], ip[1], ip[2], ip[3]);
-    FB::set_fg(FB_WHITE);
-    FB::write(" | Gateway is: ");
-    FB::set_fg(FB_YELLOW);
-    printf("%d.%d.%d.%d\n", gateway_ip[0], gateway_ip[1], gateway_ip[2], gateway_ip[3]);
-    FB::set_fg(FB_WHITE);
+    // FB::write("Received IP: ");
+    // FB::set_fg(FB_YELLOW);
+    // printf("%d.%d.%d.%d", ip[0], ip[1], ip[2], ip[3]);
+    // FB::set_fg(FB_WHITE);
+    // FB::write(" | Gateway is: ");
+    // FB::set_fg(FB_YELLOW);
+    // printf("%d.%d.%d.%d\n", gateway_ip[0], gateway_ip[1], gateway_ip[2], gateway_ip[3]);
+    // FB::set_fg(FB_WHITE);
 
     ARP::resolve_gateway_mac();
 }
