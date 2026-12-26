@@ -578,6 +578,8 @@ namespace Memory
             mmap_ret_err_with_warn(EINVAL, "mmap called with prot == 0. I don't know how to implement that, returning failure")
         if (size == 0)
             mmap_ret_err(EINVAL); // According to man page
+        if (size > KERNEL_VIRTUAL_BASE) // Can't fit in the address space, and may overflow num_pages
+            mmap_ret_err(ENOMEM);
         const bool write = prot & PROT_WRITE;
         const uint num_pages = (size + PAGE_SIZE - 1) / PAGE_SIZE;
         const hint_info hint_info{reinterpret_cast<uintptr_t>(hint), (bool)(flags & MAP_FIXED)};
