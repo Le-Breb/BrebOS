@@ -237,6 +237,9 @@ bool list<E>::removeLast()
         return false;
     }
 
+    if (current->next == nullptr) // Single element
+        return removeFirst();
+
     do
     {
         prev = current;
@@ -375,22 +378,14 @@ bool list<E>::add(int index, E e)
         return true;
     }
 
-    Node* current = head;
+    Node* prev = head;
     auto* newNode = new Node(std::move(e));
 
-    int i = 0;
-    do
-    {
-        if (i++ == index)
-        {
-            break;
-        }
-        current = current->next;
-    }
-    while (current != nullptr);
+    for (int i = 0; i < index - 1; i++)
+        prev = prev->next;
 
-    newNode->next = current->next;
-    current->next = newNode;
+    newNode->next = prev->next;
+    prev->next = newNode;
 
     s++;
 

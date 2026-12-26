@@ -54,7 +54,7 @@ Status::Status(Status&& other) noexcept : success_(other.success_), msg(other.ms
 
 Status::~Status()
 {
-    delete msg;
+    free((void*)msg);
 }
 
 

@@ -8,6 +8,8 @@ template <typename T>
 CircularBuffer<T>::CircularBuffer(size_t capacity, mem_allocator allocator) : capacity(capacity), allocator(allocator ? allocator : (mem_allocator)malloc)
 {
     data = (T*)this->allocator(capacity * sizeof(T));
+    if (!data)
+        irrecoverable_error("%s: allocation failed", __PRETTY_FUNCTION__);
     limit = data + capacity;
     beg = data;
 }
@@ -25,6 +27,8 @@ template <typename T>
 typename CircularBuffer<T>::section* CircularBuffer<T>::read(size_t n)
 {
     auto* res = (section*)malloc(2 * sizeof(section));
+    if (!res)
+        irrecoverable_error("%s: allocation failed", __PRETTY_FUNCTION__);
     n = min(n, size);
     if (beg + n > limit)
     {

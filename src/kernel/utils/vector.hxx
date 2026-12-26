@@ -12,7 +12,7 @@ extern int irrecoverable_error(const char* format, ...);
 template <typename T>
 void vector<T>::expand_capacity()
 {
-    capacity *= 2;
+    capacity = capacity ? capacity * 2 : DEFAULT_CAPACITY; // 0 if moved from
     const auto new_data = realloc(data, capacity * sizeof(T)); // Todo: make allocation aligned to alignof(T)
     if (!new_data)
         irrecoverable_error("%s: realloc failed", __PRETTY_FUNCTION__);

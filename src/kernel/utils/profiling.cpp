@@ -72,7 +72,7 @@ namespace Profiling
 
         // Write data to file. format is "function_address (8 bytes) cycles (16 bytes)\n"
         auto buf_len = (8 + 18) * num_functions;
-        auto buf = new char[buf_len];
+        auto buf = new char[buf_len + 1]; // + null terminator of the last sprintf
         auto buf_beg = buf;
         for (long unsigned int i = 0; i < N; i++)
         {
@@ -80,7 +80,7 @@ namespace Profiling
                 continue;
 
             auto fun_addr = i + KERNEL_VIRTUAL_BASE;
-            sprintf(buf, "%lx", fun_addr);
+            sprintf(buf, "%08lx", fun_addr);
             buf += 8;
             sprintf(buf, " %016llu\n", ncycles[i]);
             buf += 18;

@@ -13,6 +13,7 @@ extern int irrecoverable_error(const char* format, ...);
 __attribute__ ((format (printf, 1, 2)))
 extern int printf_warn(const char* format, ...);
 extern char* strdup(const char* s);
+extern "C" void* malloc(uint);
 extern int sprintf_aux(char* str, const char* format, va_list list);
 extern int sprintf(char* str, const char* format, ...);
 
@@ -83,7 +84,7 @@ public:
     {
         if (has_value)
             ptr()->~T();
-        delete msg;
+        free((void*)msg);
     }
 
     T&& expect() &&
@@ -147,7 +148,7 @@ inline Err make_err_at(const char* file, int line, const char* format, ...)
     msg[n] = '\0';
     va_end(list);
 
-    char* full = new char[Status::MAX_MSG_LEN];
+    char* full = (char*)malloc(Status::MAX_MSG_LEN); // Freed with free, as strdup'd messages are
     const int n2 = sprintf(full, "%s:%d: %s", file, line, msg);
     if (n2 >= Status::MAX_MSG_LEN)
         irrecoverable_error("make_err: message too long");

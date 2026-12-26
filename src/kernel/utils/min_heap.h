@@ -29,6 +29,10 @@ public:
 
 	~MinHeap();
 
+	// Owns elements
+	MinHeap(const MinHeap&) = delete;
+	MinHeap& operator=(const MinHeap&) = delete;
+
 	//Insert a given element elem into the heap
 	void insert(T);
 

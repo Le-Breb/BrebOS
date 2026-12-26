@@ -14,6 +14,10 @@ public:
 
     ~queue();
 
+    // Owns data
+    queue(const queue&) = delete;
+    queue& operator=(const queue&) = delete;
+
     bool enqueue(T);
 
     [[nodiscard]] bool empty() const;

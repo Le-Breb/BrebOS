@@ -38,7 +38,9 @@
                               : (alt);                            \
     })
 
-class Err
+extern "C" void free(void*);
+
+class [[nodiscard]] Err
 {
     const char* msg;
 public:
@@ -49,7 +51,7 @@ public:
     Err(Err&& other) noexcept : msg(other.msg) { other.msg = nullptr; }
     Err& operator=(Err&&) = delete;
 
-    ~Err() { delete msg; }
+    ~Err() { free((void*)msg); }
 
     const char* what() const { return msg ? msg : "(no error message)"; }
 
