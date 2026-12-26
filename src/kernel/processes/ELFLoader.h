@@ -119,6 +119,9 @@ private:
      */
     Process* build_process(int argc, const char** argv, pid_t pid, pid_t ppid, const char** envp, const SharedPointer<Dentry>& file, uint);
 
+    // Whether argv and envp, which write_args_to_stack writes to the stack, take at most a quarter of it
+    static bool args_fit_in_stack(int argc, const char** argv, const char** envp);
+
     /**
      * Writes argc, argv array pointer, argv pointer array and argv contents to stack
      * @param argc number of arguments

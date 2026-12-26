@@ -256,12 +256,20 @@ Syscall::SyscallResult Syscall::lseek(Process* p)
     return SyscallResult::ReturnToUser;
 }
 
+extern "C" const uint32_t SCREEN_WIDTH;
+extern "C" const uint32_t SCREEN_HEIGHT;
 Syscall::SyscallResult Syscall::feh(Process* p)
 {
     // Gather args
     auto rgb = (unsigned char*)p->cpu_state.ebx;
     uint x = p->cpu_state.ecx;
     uint y = p->cpu_state.edx;
+
+    if (x > SCREEN_WIDTH || y > SCREEN_HEIGHT)
+    {
+        p->cpu_state.eax = -EINVAL;
+        return SyscallResult::ReturnToUser;
+    }
 
     // Display image and set process asleep
     FB::draw_rgb(rgb, x, y);
@@ -270,8 +278,6 @@ Syscall::SyscallResult Syscall::feh(Process* p)
     return SyscallResult::Schedule;
 }
 
-extern "C" const uint32_t SCREEN_WIDTH;
-extern "C" const uint32_t SCREEN_HEIGHT;
 Syscall::SyscallResult Syscall::get_screen_dimensions(Process* p)
 {
     p->cpu_state.eax = SCREEN_WIDTH;
@@ -390,6 +396,13 @@ Syscall::SyscallResult Syscall::signal(Process* p)
     int signal = (int)p->cpu_state.ebx;
     auto handler = (__sighandler)p->cpu_state.ecx;
 
+    // This syscall has no way to provide a sa_restorer, without which a custom handler can't return
+    if (handler != SIG_DFL && handler != SIG_IGN)
+    {
+        p->cpu_state.eax = (uint)SIG_ERR;
+        return SyscallResult::ReturnToUser;
+    }
+
     p->cpu_state.eax = (uint)p->register_signal_handler(signal, handler);
     return SyscallResult::ReturnToUser;
 }
@@ -444,7 +457,7 @@ Syscall::SyscallResult Syscall::getcwd(Process* p)
 
     if (size == 0 || !buf)
         getcwd_ret_err(EINVAL)
-    if (strlen(p->get_work_dir()) > size)
+    if (strlen(p->get_work_dir()) >= size) // >= because of the null terminator
         getcwd_ret_err(ERANGE)
 
     strcpy(buf, p->get_work_dir());
@@ -607,6 +620,7 @@ Syscall::SyscallResult Syscall::opendir(Process* process)
         return SyscallResult::ReturnToUser;
     }
 
+    process->close(tmp_fd);
     process->cpu_state.eax = -ENOTDIR;
     return SyscallResult::ReturnToUser;
 }
@@ -645,8 +659,8 @@ Syscall::SyscallResult Syscall::wait_pid(Process* p)
         {
             Process* waited_for_proc = Scheduler::get_process(wait);
 
-            int* wstatus = (int*)p->cpu_state.ecx;
-            *wstatus = waited_for_proc->get_ret_status();
+            if (int* wstatus = (int*)p->cpu_state.ecx)
+                *wstatus = waited_for_proc->get_ret_status();
 
             if (waited_for_proc->is_zombie())
                 Scheduler::free_process(*waited_for_proc);

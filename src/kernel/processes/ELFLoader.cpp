@@ -208,6 +208,8 @@ ELF* ELFLoader::load_elf(const SharedPointer<Dentry>& dentry, ELF_type expected_
     const uint runtime_load_addr = num_pages * PAGE_SIZE;
     const auto dep = elf_dependence({elf, runtime_load_addr});
     elf_dep_list->add(dep);
+    if (num_pages + elf->num_pages() > ADDR_PAGE(KERNEL_VIRTUAL_BASE) - PROCESS_N_STACKS_PAGES)
+        return nullptr; // Would overlap the stacks
 
     const int proc_fd = proc->open(dentry, O_RDONLY, 0777);
     if (proc_fd < 0)
@@ -253,9 +255,23 @@ void ELFLoader::finalize_process_setup(int argc, const char** argv, const char**
     proc->lowest_free_pe = num_pages;
 }
 
+bool ELFLoader::args_fit_in_stack(int argc, const char** argv, const char** envp)
+{
+    size_t args_size = 0;
+    for (int i = 0; i < argc && argv[i]; i++)
+        args_size += strlen(argv[i]) + 1 + sizeof(char*);
+    for (int i = 0; envp[i]; i++)
+        args_size += strlen(envp[i]) + 1 + sizeof(char*);
+
+    return args_size <= PROCESS_STACK_SIZE / 4;
+}
+
 Process* ELFLoader::setup_elf_process(pid_t pid, pid_t ppid, int argc, const char** argv,
                                       const char** envp, const SharedPointer<Dentry>& file, uint priority)
 {
+    if (!args_fit_in_stack(argc, argv, envp))
+        return nullptr;
+
     ELFLoader loader{};
     Process* proc = loader.build_process(argc, argv, pid, ppid, envp, file, priority);
 

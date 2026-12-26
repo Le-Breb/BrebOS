@@ -346,6 +346,8 @@ pid_t Process::fork()
     child->quantum = quantum;
     child->flags = flags & ~P_SYSCALL_INTERRUPTED;
     child->tls_base = tls_base;
+    ::free(child->work_dir);
+    child->work_dir = work_dir ? strdup(work_dir) : nullptr;
 
     child->memtree = memtree;
 
@@ -594,7 +596,7 @@ int Process::stat(const char* pathname, struct stat* statbuf) const
     int open_err;
     FileInterface* sys_fd = VFS::open_file(pathname, O_RDONLY, 0, open_err, work_dir);
     if (sys_fd == nullptr)
-        return -open_err;
+        return open_err;
     int res = VFS::fstat(sys_fd->fd, statbuf);
     VFS::close(sys_fd->fd);
     return res;
@@ -712,6 +714,12 @@ void Process::signal_context_save(int signal)
 
 void Process::signal_context_restore()
 {
+    if (signals_contexts.get_size() <= 1) // Only the base context is left: we are not in a signal handler
+    {
+        kill(SIGSEGV);
+        return;
+    }
+
     const auto context = signals_contexts.pop();
 
     if (!context)
@@ -815,7 +823,9 @@ int Process::pipe(int pipefd[2])
 
 int Process::chdir(const char* path)
 {
-    const auto dir = TRY_OR_RETURN(VFS::browse_to(path), -ENOTDIR);
+    const auto dir = TRY_OR_RETURN(VFS::browse_to(path), -ENOENT);
+    if (dir->inode->type != Inode::Dir)
+        return -ENOTDIR;
 
     delete[] work_dir;
     work_dir = dir->get_absolute_path();
@@ -825,13 +835,11 @@ int Process::chdir(const char* path)
 
 int Process::isatty(int fd) const
 {
-    if (fd >= MAX_FD_PER_PROCESS)
-        return -EBADF;
-    const auto& proc_fd = file_descriptors[fd];
-    if (proc_fd == nullptr)
-        return -EBADF;
+    const int sys_fd = proc_to_sys_fd(fd);
+    if (sys_fd == -1)
+        return -EBADF; // File descriptor not found
 
-    return VFS::isatty(proc_fd->sys_fd);
+    return VFS::isatty(sys_fd);
 }
 
 int Process::sigaction(int signum, const struct sigaction* act, struct sigaction* old_act)
@@ -850,6 +858,20 @@ int Process::sigaction(int signum, const struct sigaction* act, struct sigaction
         printf_warn("%s: Signal not supported (signum (%d) not in [1, %d])",  __PRETTY_FUNCTION__, signum, HIGHEST_SIGNAL);
         return -EINVAL;
     }
+
+    if (!act) // Query only
+    {
+        if (old_act)
+        {
+            *old_act = oldact[signum] ? *oldact[signum] : (struct sigaction){};
+            old_act->sa_handler = signal_action[signum];
+        }
+        return 0;
+    }
+
+    // Without a restorer, a custom handler can't return
+    if (!(act->sa_flags & SA_RESTORER) && act->sa_handler != SIG_DFL && act->sa_handler != SIG_IGN)
+        return -EINVAL;
 
     // Ensure there are no flags
     constexpr auto supported_flags = SA_RESTORER;
@@ -882,7 +904,8 @@ int Process::sigaction(int signum, const struct sigaction* act, struct sigaction
         sig_old_act->sa_restorer = nullptr;
         sig_old_act->sa_flags = SA_RESTORER;
     }
-    *old_act = *sig_old_act;
+    if (old_act)
+        *old_act = *sig_old_act;
     *oldact[signum] = *act;
 
     return 0;
@@ -894,45 +917,29 @@ int Process::sigprogmask(int how, const sigset_t* set, sigset_t* oldset)
     if (!context)
         irrecoverable_error("sigprocmask: no current signal context");
 
-    switch (how)
+    const sigset_t old_mask = context->blocked_mask;
+    if (set)
     {
-        case SIG_SETMASK:
+        for (uint i = 0; i < sizeof(set->__sig) / sizeof(set->__sig[0]); i++)
         {
-            if (!set)
-                return -EFAULT;
-
-            context->blocked_mask = *set;
-            if (oldset)
-                *oldset = context->blocked_mask;
-            break;
-        }
-        case SIG_BLOCK:
-        {
-            if (!set)
-                return -EFAULT;
-            if (oldset)
-                *oldset = context->blocked_mask;
-            uint i = 0;
-            for (const auto& m :  set->__sig)
-                context->blocked_mask.__sig[i++] |= m;
-            break;
-        }
-        case SIG_UNBLOCK:
-        {
-            if (!set)
-                return -EFAULT;
-            if (oldset)
-                *oldset = context->blocked_mask;
-            uint i = 0;
-            for (const auto& m :  set->__sig)
-                context->blocked_mask.__sig[i++] &= ~m;
-            break;
-        }
-        default:
-        {
-            return -EINVAL;
+            switch (how)
+            {
+                case SIG_SETMASK:
+                    context->blocked_mask.__sig[i] = set->__sig[i];
+                    break;
+                case SIG_BLOCK:
+                    context->blocked_mask.__sig[i] |= set->__sig[i];
+                    break;
+                case SIG_UNBLOCK:
+                    context->blocked_mask.__sig[i] &= ~set->__sig[i];
+                    break;
+                default:
+                    return -EINVAL;
+            }
         }
     }
+    if (oldset)
+        *oldset = old_mask;
 
     return 0;
 }

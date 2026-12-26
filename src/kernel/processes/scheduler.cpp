@@ -509,7 +509,7 @@ Process* Scheduler::get_running_process()
 
 void Scheduler::wake_up_key_waiting_processes(char key)
 {
-    for (uint i = 0; i < waiting_queue->getCount(); ++i)
+    while (!waiting_queue->empty())
     {
         // Add process to ready queue and remove it from waiting queue
         pid_t pid = waiting_queue->dequeue();
@@ -648,6 +648,9 @@ bool Scheduler::signal_handling(Process* p)
         if (!signal_is_pending || signal_is_blocked)
             continue;
 
+        // Unmark signal as pending, even if it is ignored
+        p->pending_signals.__sig[sig_grp_id] &= ~sig_grp_off;
+
         if (p->signal_action[signal] == SIG_IGN)
             continue;
 
@@ -686,9 +689,6 @@ bool Scheduler::signal_handling(Process* p)
         *((Elf32_Addr*)p->stack_state.esp) = sig_ret; // Push return address to the stack
         ((uint*)p->stack_state.esp)[1] = signal; // Push signal number to the stack, as argument for the signal handler
         p->stack_state.eip = (uint)p->signal_action[signal];
-
-        // Unmark signal as pending
-        p->pending_signals.__sig[sig_grp_id] &= ~sig_grp_off;
 
         preemption_lock = false;
         return true;
@@ -812,9 +812,6 @@ int Scheduler::register_process_wait(pid_t waiting_process, pid_t waited_for_pro
         return -ECHILD;
     }
 
-    // Register the wait
-    processes[waited_for_process]->is_waited_by_parent = true;
-
     // Waiting for a zombie, ie a process waiting for someone to wait for it -> free it and return immediately
     if (processes[waited_for_process]->flags & P_ZOMBIE)
     {
@@ -828,6 +825,8 @@ int Scheduler::register_process_wait(pid_t waiting_process, pid_t waited_for_pro
         return 0;
     }
 
+    // Register the wait
+    processes[waited_for_process]->is_waited_by_parent = true;
     return_now = false;
     processes[waiting_process]->set_flag(P_WAITING_PROCESS);
     return 0;

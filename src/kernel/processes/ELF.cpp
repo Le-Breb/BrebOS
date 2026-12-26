@@ -99,9 +99,11 @@ ELF* ELF::is_valid(SharedPointer<Dentry> dentry, ELF_type expected_type)
 
     // Check that program headers types are supported
     constexpr Elf32_Word supported_phdr_types[] = {PT_LOAD, PT_INTERP, PT_TLS, PT_GNU_EH_FRAME, PT_GNU_STACK, PT_DYNAMIC, PT_PHDR};
+    bool has_phdr = false;
     for (int k = 0; k < elf->global_hdr.e_phnum; ++k)
     {
         Elf32_Phdr* h = &elf->prog_hdrs[k];
+        has_phdr |= h->p_type == PT_PHDR;
 
         bool supported = false;
         for (const auto supported_type : supported_phdr_types)
@@ -109,6 +111,15 @@ ELF* ELF::is_valid(SharedPointer<Dentry> dentry, ELF_type expected_type)
                 {supported = true; break;}
         if (!supported)
             is_valid_exit_err
+
+        // Segment must be in user space, and its data within the file
+        if (h->p_type == PT_LOAD &&
+            (h->p_vaddr >= KERNEL_VIRTUAL_BASE || h->p_memsz > KERNEL_VIRTUAL_BASE - h->p_vaddr ||
+             h->p_filesz > h->p_memsz || h->p_offset > elf->file_size || h->p_filesz > elf->file_size - h->p_offset))
+        {
+            printf_error("Invalid segment");
+            is_valid_exit_err
+        }
     }
 
     // Check that no read-only page overlaps with a write-allowed page
@@ -154,6 +165,18 @@ ELF* ELF::is_valid(SharedPointer<Dentry> dentry, ELF_type expected_type)
 
     if (!elf->interpreter_name)
         return elf;
+
+    if (expected_type == SharedObject)
+    {
+        printf_error("An interpreter can't have an interpreter");
+        is_valid_exit_err
+    }
+
+    if (!has_phdr)
+    {
+        printf_error("No PHDR segment");
+        is_valid_exit_err
+    }
 
     if (elf->dyn_table == nullptr)
     {
@@ -299,6 +322,8 @@ ELF* ELF::new_ELF(SharedPointer<Dentry> dentry)
         return nullptr;
     }
     const size_t file_size = (size_t)inode_size;
+    if (file_size < sizeof(Elf32_Ehdr))
+        return nullptr;
     const int fd = current_process->open(dentry, O_RDONLY, 0777);
     if (fd < 0)
     {
@@ -310,6 +335,18 @@ ELF* ELF::new_ELF(SharedPointer<Dentry> dentry)
     if (!file_data)
     {
         printf_warn("%s: mmap failed\n", __PRETTY_FUNCTION__);
+        current_process->close(fd);
+        return nullptr;
+    }
+
+    // The constructor follows the headers, so they must be checked first
+    const auto* hdr = (const Elf32_Ehdr*)file_data;
+    if (memcmp(hdr->e_ident, "\x7F" "ELF", 4) ||
+        (uint64_t)hdr->e_phoff + hdr->e_phnum * sizeof(Elf32_Phdr) > file_size ||
+        (uint64_t)hdr->e_shoff + hdr->e_shnum * sizeof(Elf32_Shdr) > file_size)
+    {
+        printf_error("Not an ELF");
+        Memory::munmap(file_data, file_size, current_process);
         current_process->close(fd);
         return nullptr;
     }
