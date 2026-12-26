@@ -171,7 +171,7 @@ TTY::TTY(int fd, int flags, Target target) : FileInterface(fd, flags, 0, FileTyp
 
 int TTY::read([[maybe_unused]] void* buf, [[maybe_unused]] uint count)
 {
-    irrecoverable_error("reading from a TTY is not supported yet");
+    return -EIO; // Terminal input is not supported yet
 }
 
 off_t TTY::lseek([[maybe_unused]] off_t offset, [[maybe_unused]] int whence)
