@@ -5,7 +5,7 @@
 
 #define INTGATE  0x8E00
 #define SYSCALL  0xEF00
-#define NUM_INTERRUPTS 0xFF
+#define NUM_INTERRUPTS 256
 
 // Interrupt Descriptor Table
 struct idt_descriptor
@@ -29,7 +29,7 @@ typedef struct idt_entry idt_entry_t;
 class IDT
 {
 private:
-	static idt_entry_t idt[256];
+	static idt_entry_t idt[NUM_INTERRUPTS];
 
 	static idt_descriptor_t idt_descriptor;
 
