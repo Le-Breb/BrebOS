@@ -524,11 +524,6 @@ bool FB::flush()
 	dirty_start_y = caret_y;
 	dirty_end_y = caret_y + 1;
 	dirty_end_x = caret_x + 1;
-	if (dirty_end_x == characters_per_line)
-	{
-		dirty_start_x = 0;
-		dirty_end_x = 1;
-	}
 
 	// Draw progress bar if needed
 	if (progress_bar_owner)
