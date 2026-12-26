@@ -34,8 +34,8 @@ extern "C" bool fpu_init_asm_();
 // Todo: refactor scheduler
 // Todo: more robust TCP stack
 // Todo: HTTP: support chunk delimiters (length line, trailing \r\n) spanning across TCP packets
+// Todo: process received network packets outside of the E1000 interrupt handler: they allocate memory, which panics if the interrupted code was in the slab allocator
 // Todo: add a deallocator for register_physical_data and identity_map and physically_aligned_malloc
-// Todo: check global code review
 // Todo: add an LRU cache for evictable dentries and free some space from there. Full virtual entries (like /dev/null) should have an additional refcount held by VFS to never be put in LRU
 // Todo: cache eviction
 // Todo: FAT per-inode cluster chain cache (like Linux fs/fat/cache.c): each read still re-walks the chain from the first cluster, in memory (4 MiB cold read ~0.9 s)
