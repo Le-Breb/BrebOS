@@ -21,7 +21,7 @@ class UnorderedSet
         return v && ((v & (v - 1)) == 0);
     }
 
-    static_assert(is_power_of_2(capacity), "HashMap capacity must be a power of 2");
+    static_assert(is_power_of_2(capacity), "UnorderedSet capacity must be a power of 2");
 
     static constexpr uint32_t NIL = capacity;
 
