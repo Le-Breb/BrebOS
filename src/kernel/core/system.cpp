@@ -14,13 +14,14 @@ extern "C" uint is_running_in_qemu_asm();
 #ifdef PROFILING
 	Profiling::save_data();
 #endif
+	Memory::flush_dirty_inodes();
 	VFS::shutdown();
 	FAT::shutdown();
 	Socket::close_all_connections();
 	Scheduler::shutdown();
 
 	power_off();
-}
+} // The sync process will not run anymore
 
 [[noreturn]] void System::power_off()
 {

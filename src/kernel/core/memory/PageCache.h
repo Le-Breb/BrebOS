@@ -44,6 +44,12 @@ namespace Memory
     extern uint num_cached_pages;
 
     /**
+     * Writes every dirty cached page back to disk. Must be called from the kernel section, either in the kernel address
+     * space or before shutting down, as TLB entries of the current address space are not invalidated
+     */
+    void flush_dirty_inodes();
+
+    /**
      * Syncs dirty memory mapped inodes on disk. Never returns: this is the entry point of a kernel process
      */
     void sync();
