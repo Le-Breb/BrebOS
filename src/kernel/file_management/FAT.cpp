@@ -309,6 +309,20 @@ bool LongDirEntry::is_EOF() const
     return order & ~LAST_LONG_ENTRY;
  }
 
+bool LongDirEntry::copy_name_part(char (&lfn)[LFN_MAX_TOTAL_LEN + 1]) const
+{
+    const string part = get_uglily_converted_utf8_name();
+    const uint8_t part_order = get_order();
+    const size_t offset = (part_order - 1) * LFN_MAX_LEN;
+    if (part_order == 0 || offset + part.size() > LFN_MAX_TOTAL_LEN)
+        return false;
+
+    memcpy(lfn + offset, part.c_str(), part.size());
+    if (is_EOF())
+        lfn[offset + part.size()] = '\0';
+    return true;
+}
+
  static bool is_power_of_two(unsigned int x)
 {
     return x != 0 && (x & (x - 1)) == 0;
@@ -628,8 +642,7 @@ Result<uint> FAT::get_child_dir_entry(const SharedPointer<Dentry>& parent_dentry
     uint parent_cluster = fat_parent_inode->first_cluster;
     uint curr_cluster = parent_cluster;
 
-    char lfn[LFN_MAX_TOTAL_LEN + 1];
-    lfn[0] = '\0';
+    char lfn[LFN_MAX_TOTAL_LEN + 1]{}; // Zeroed, so that it is null terminated even if entries are corrupted
     bool prev_is_lfn = false;
 
     // Skip used dir entries, aka files/folders inside wd
@@ -641,18 +654,13 @@ Result<uint> FAT::get_child_dir_entry(const SharedPointer<Dentry>& parent_dentry
 
         while (entry_id * sizeof(DirEntry) < FAT_SECTOR_SIZE && !entries[entry_id].is_free())
         {
-            if (entries[entry_id].is_LFN())
+            if (entries[entry_id].is_unused() || entries[entry_id].is_volume_label())
+                prev_is_lfn = false;
+            else if (entries[entry_id].is_LFN())
             {
-                // Get substring of name
+                // The last part of the name comes first
                 const auto ldr = (LongDirEntry*)&entries[entry_id];
-                const string ldr_name = ldr->get_uglily_converted_utf8_name();
-
-                // Copy substring of name to its location
-                const size_t offset = (ldr->get_order() - 1) * LFN_MAX_LEN;
-                memcpy(lfn + offset, ldr_name.c_str(), ldr_name.size());
-                if (ldr->is_EOF()) // Add null terminator if needed
-                    lfn[offset + ldr_name.size()] = '\0';
-                prev_is_lfn = true;
+                prev_is_lfn = (prev_is_lfn || ldr->is_EOF()) && ldr->copy_name_part(lfn);
             }
             else
             {
@@ -829,7 +837,7 @@ Result<SharedPointer<Dentry>> FAT::touch(SharedPointer<Dentry>& parent_dentry, c
                 found_free = true;
                 break;
             }
-            if (entry.is_LFN() || entry.is_unused())
+            if (entry.is_unused() || entry.is_LFN() || entry.is_volume_label())
                 continue;
 
             const string short_name = entry.get_name();
@@ -1068,8 +1076,7 @@ Status FAT::getdents(Inode* inode, void* buffer, size_t max_size, size_t* bytes_
     auto remaining_bytes = [&]() {return max_size - *bytes_read;};
     char* buf = (char*)buffer;
 
-    char lfn[LFN_MAX_TOTAL_LEN + 1];
-    lfn[0] = '\0';
+    char lfn[LFN_MAX_TOTAL_LEN + 1]{}; // Zeroed, so that it is null terminated even if entries are corrupted
     bool prev_is_lfn = false;
 
     uint curr_cluster = parent_cluster;
@@ -1084,15 +1091,12 @@ Status FAT::getdents(Inode* inode, void* buffer, size_t max_size, size_t* bytes_
         {
             if (off >= fd_off)
             {
-                if (const auto entry = entries + dir_entry_id; entry->is_LFN())
+                if (const auto entry = entries + dir_entry_id; entry->is_unused() || entry->is_volume_label())
+                    prev_is_lfn = false;
+                else if (entry->is_LFN())
                 {
                     const auto ldr = (LongDirEntry*)entry;
-                    const string ldr_name = ldr->get_uglily_converted_utf8_name();
-                    const size_t offset = (ldr->get_order() - 1) * LFN_MAX_LEN;
-                    memcpy(lfn + offset, ldr_name.c_str(), ldr_name.size());
-                    if (ldr->is_EOF())
-                        lfn[offset + ldr_name.size()] = '\0';
-                    prev_is_lfn = true;
+                    prev_is_lfn = (prev_is_lfn || ldr->is_EOF()) && ldr->copy_name_part(lfn);
                 }
                 else
                 {
@@ -1209,7 +1213,12 @@ inline bool DirEntry::is_unused() const
 
 inline bool DirEntry::is_LFN() const
 {
-    return attrs & LFN;
+    return (attrs & ATTRS_MASK) == LFN;
+}
+
+inline bool DirEntry::is_volume_label() const
+{
+    return attrs & VolumeID && !is_LFN();
 }
 
 DirEntry::DirEntry(const char* name, uint8_t attrs, uint32_t first_cluster_addr, uint32_t fileSize,

@@ -23,6 +23,7 @@
 #define DIRECTORY (1 << 4)
 #define ARCHIVE   (1 << 5)
 #define LFN (READONLY | HIDDEN | SYSTEM | VolumeID)
+#define ATTRS_MASK 0x3F // The 2 high bits of attributes are reserved
 
 #define CLUSTER_EOC 0x0FFFFFFF
 #define CLUSTER_MIN_EOC 0x0FFFFFF8
@@ -137,6 +138,14 @@ public:
 	[[nodiscard]] bool is_EOF() const;
 
 	[[nodiscard]] uint8_t get_order() const;
+
+	/**
+	 * Copies the part of the long name held by this entry to its location in the full name, and null terminates the
+	 * latter if this is the last part
+	 * @param lfn full name
+	 * @return false if the entry is corrupted, i.e. its part does not fit in a long name. Nothing is copied then
+	 */
+	[[nodiscard]] bool copy_name_part(char (&lfn)[LFN_MAX_TOTAL_LEN + 1]) const;
 };
 
 class __attribute__((packed)) DirEntry
@@ -170,6 +179,8 @@ public:
 	[[nodiscard]] inline bool is_directory() const;
 
 	[[nodiscard]] inline bool is_LFN() const;
+
+	[[nodiscard]] inline bool is_volume_label() const;
 
 	[[nodiscard]] inline bool is_free() const;
 
