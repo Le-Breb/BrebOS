@@ -42,7 +42,8 @@ void Ethernet::handle_packet(const packet_info_t* packet_info)
         }
         case ETHERTYPE_IPV4:
         {
-            IPV4::handle_packet((IPV4::packet_t*)packet_info->packet->payload, packet_info->packet);
+            IPV4::handle_packet((IPV4::packet_t*)packet_info->packet->payload, packet_info->size - get_header_size(),
+                                packet_info->packet);
             break;
         }
         default:

@@ -52,7 +52,10 @@ void UDP::handle_packet(const packet_info_t* packet_info, [[maybe_unused]] const
 
 bool UDP::packet_valid(const packet_info_t* packet_info)
 {
-    return packet_info->size >= get_header_size(); // Todo: implement better checking, checking if port is open etc...
+    if (packet_info->size < get_header_size())
+        return false;
+    const size_t len = Endianness::switch16(packet_info->packet->header.length);
+    return len >= get_header_size() && len <= packet_info->size; // Todo: implement better checking, checking if port is open etc...
 }
 
 size_t UDP::get_header_size()

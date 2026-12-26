@@ -7,34 +7,37 @@
 #include "UDP.h"
 #include "../core/fb.h"
 
-void IPV4::handle_packet(const packet_t* packet, const Ethernet::packet_t* ethernet_packet)
+void IPV4::handle_packet(const packet_t* packet, size_t size, const Ethernet::packet_t* ethernet_packet)
 {
-    if (!packet_valid(packet))
+    if (size < sizeof(header_t) || !packet_valid(packet))
         return;
 
     size_t header_len = packet->header.get_ihl() * sizeof(uint32_t);
-    auto payload_size = Endianness::switch16(packet->header.len) - header_len;
+    const size_t packet_len = Endianness::switch16(packet->header.len);
+    if (header_len < sizeof(header_t) || packet_len < header_len || packet_len > size)
+        return;
+    auto payload_size = packet_len - header_len;
 
     // Dispatch packet according to payload protocol
     switch (packet->header.proto)
     {
         case IPV4_PROTOCOL_ICMP:
         {
-            auto icmp_packet = (ICMP::packet_t*)((uint8_t*)packet + sizeof(header_t));
+            auto icmp_packet = (ICMP::packet_t*)((uint8_t*)packet + header_len);
             auto icmp_packet_info = ICMP::packet_info_t(icmp_packet, payload_size);
             ICMP::handle_packet(&icmp_packet_info, packet, ethernet_packet);
             break;
         }
         case IPV4_PROTOCOL_UDP:
         {
-            auto udp_packet = (UDP::packet_t*)((uint8_t*)packet + sizeof(header_t));
+            auto udp_packet = (UDP::packet_t*)((uint8_t*)packet + header_len);
             auto udp_packet_info = UDP::packet_info_t(udp_packet, payload_size);
             UDP::handle_packet(&udp_packet_info, packet, ethernet_packet);
             break;
         }
         case IPV4_PROTOCOL_TCP:
         {
-            auto tcp_packet = (TCP::header_t*)((uint8_t*)packet + sizeof(header_t));
+            auto tcp_packet = (TCP::header_t*)((uint8_t*)packet + header_len);
             auto tcp_packet_info = TCP::packet_info_t{tcp_packet, payload_size};
             TCP::handle_packet(&tcp_packet_info, packet, ethernet_packet);
             break;

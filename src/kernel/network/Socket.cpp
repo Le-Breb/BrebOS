@@ -73,8 +73,6 @@ Socket::Socket(uint8_t peer_ip[IPV4_ADDR_LEN], uint16_t peer_port) : hostname(nu
 Socket::Socket(const char* hostname, uint16_t peer_port) : Socket(strcmp("host", hostname) ? Network::null_ip :
     Network::gateway_ip, peer_port)
 {
-    if (!strcmp("host", hostname))
-        return;
     this->hostname = strdup(hostname);
 }
 
@@ -110,7 +108,7 @@ void Socket::handle_packet(const TCP::packet_info_t* packet_info, const IPV4::pa
         return;
     }
 
-    if (flags & TCP_FLAG_SYN && flags && TCP_FLAG_ACK && state == TCP::State::SYN_SENT) // SYN response
+    if (flags & TCP_FLAG_SYN && flags & TCP_FLAG_ACK && state == TCP::State::SYN_SENT) // SYN response
     {
         seq_num++; // We are about to send a new packet, update seq
         Ethernet::packet_info_t response_info;
@@ -215,6 +213,8 @@ void Socket::close_all_connections()
         connection_open = false;
         for (const auto& socket : sockets)
         {
+            if (socket->state == TCP::State::CLOSED)
+                continue;
             connection_open = connection_open || (socket->state >= TCP::State::ESTABLISHED && socket->state != TCP::State::CLOSED);
             TCP::send_fin_ack(socket);
         }

@@ -35,7 +35,7 @@ bool ICMP::packet_valid(const packet_info_t* packet_info)
     if (packet_info->size < get_packet_size())
         return false;
 
-    if (!(packet_info->packet->header.type & ICMP_ECHO_REQUEST))
+    if (packet_info->packet->header.type != ICMP_ECHO_REQUEST)
     {
         printf_error("ICMP packet is not an echo request, this is not supported");
         return false;

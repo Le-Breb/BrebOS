@@ -55,7 +55,8 @@ public:
 
     typedef struct packet packet_t;
 
-    static void handle_packet(const packet_t* packet, const Ethernet::packet_t* ethernet_packet);
+    // size: number of bytes received, including the header
+    static void handle_packet(const packet_t* packet, size_t size, const Ethernet::packet_t* ethernet_packet);
 
     // Checks if an address is within our subnet
     [[nodiscard]] static bool address_is_in_subnet(const uint8_t address[IPV4_ADDR_LEN]);

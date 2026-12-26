@@ -227,7 +227,8 @@ private:
 
     static void handle_offer(const packet_t* packet);
 
-    static void handle_ack(const packet_t* packet);
+    // end: end of the received data
+    static void handle_ack(const packet_t* packet, const uint8_t* end);
 
     static uint32_t disc_id;
 

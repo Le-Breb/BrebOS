@@ -111,12 +111,18 @@ void TCP::send_sync(const Socket* socket)
 
 bool TCP::packet_valid(const packet_info_t* packet_info)
 {
-    return packet_info->size >= get_header_size();
+    if (packet_info->size < get_header_size())
+        return false;
+    const size_t header_size = (packet_info->packet->header_len >> 4) * sizeof(uint32_t);
+    return header_size >= get_header_size() && header_size <= packet_info->size;
 }
 
 uint16_t TCP::handle_packet(const packet_info_t* packet_info, const IPV4::packet_t* ipv4_packet,
                             const Ethernet::packet_t* ethernet_packet)
 {
+    if (!packet_valid(packet_info))
+        return 0;
+
     auto packet = packet_info->packet;
     Socket* socket = nullptr;
     if ((socket = Socket::port_used(Endianness::switch16(packet->dest_port))))

@@ -70,13 +70,20 @@ void DNS::write_header(uint8_t* buf, const question_t& question)
     memcpy(buf, question.content, sizeof(question_content));
 }
 
-char* parse_name_aux(const char* name, const uint8_t* packet_beg, bool& is_end)
+char* parse_name_aux(const char* name, const uint8_t* packet_beg, bool& is_end, uint depth = 0)
 {
+    // Compression pointers may form a loop
+    if (depth == 16)
+    {
+        is_end = true;
+        return new char[1]{};
+    }
+
     // Check if it's a pointer
     if ((*name & 0xC0) == 0xC0)
     {
         const auto offset = Endianness::switch16(*(uint16_t*)name) & 0x3FFF;
-        return parse_name_aux((const char*)packet_beg + offset, packet_beg, is_end);
+        return parse_name_aux((const char*)packet_beg + offset, packet_beg, is_end, depth + 1);
     }
 
     size_t buf_capacity = 5;
@@ -96,23 +103,24 @@ char* parse_name_aux(const char* name, const uint8_t* packet_beg, bool& is_end)
         if (pointer)
         {
             const auto offset = Endianness::switch16(*(uint16_t*)(name + idx)) & 0x3FFF;
-            sub = parse_name_aux((const char*)packet_beg + offset, packet_beg, is_end);
+            sub = parse_name_aux((const char*)packet_beg + offset, packet_beg, is_end, depth + 1);
             l = strlen(sub);
         }
 
         // Resize buffer if needed
         if (buf_size + l + 1 > buf_capacity)
         {
-            buf_capacity *= 2;
+            while (buf_size + l + 1 > buf_capacity)
+                buf_capacity *= 2;
             auto nb = new char[buf_capacity];
             memcpy(nb, res, buf_size);
-            delete res;
+            delete[] res;
             res = nb;
         }
 
         // Copy the subdomain
         memcpy(res + res_idx, sub, l);
-        *(res + idx + l) = '.';
+        *(res + res_idx + l) = '.';
         buf_size += l + 1;
 
         // Update indexes
@@ -120,10 +128,10 @@ char* parse_name_aux(const char* name, const uint8_t* packet_beg, bool& is_end)
         res_idx += l + 1;
 
         if (pointer)
-            delete sub;
+            delete[] sub;
     }
 
-    res[res_idx - 1] = '\0';
+    res[res_idx ? res_idx - 1 : 0] = '\0';
     is_end = true;
     // Indicate to caller that the name is fully parsed (a pointer can be the last element, thus not null-terminated)
 
@@ -171,7 +179,7 @@ void DNS::display_response(const header_t* header)
             {
                 const char* alias_name = parse_name((const char*)rc->data, (uint8_t*)header);
                 //printf("%s is an alias for %s\n", name, alias_name);
-                delete alias_name;
+                delete[] alias_name;
                 break;
             }
             case DNS_REQUEST_A:
@@ -180,7 +188,7 @@ void DNS::display_response(const header_t* header)
             default:
                 break;
         }
-        delete name;
+        delete[] name;
 
         b = (uint8_t*)(rc + 1) + Endianness::switch16(rc->data_len);
     }
@@ -262,6 +270,7 @@ bool DNS::handle_packet(const UDP::packet_t* packet)
         {
             if (strcmp(last_seen_alias, name) != 0)
                 printf_warn("Multiple hostname resolved in single DNS response, this is not handled");
+            delete[] name;
         }
         else
             resolved_hostname = last_seen_alias = name;
@@ -286,12 +295,21 @@ bool DNS::handle_packet(const UDP::packet_t* packet)
         b = (uint8_t*)(rc + 1) + Endianness::switch16(rc->data_len);
     }
 
+    if (!resolved_hostname || !resolved_ip) // No address in the response, e.g. the hostname does not exist
+    {
+        printf_warn("DNS: hostname could not be resolved");
+        delete[] last_seen_alias;
+        if (resolved_hostname != last_seen_alias)
+            delete[] resolved_hostname;
+        return true;
+    }
+
     // Find the socket which requested this hostname's resolution
     uint pending_queue_idx = 0;
-    while (pending_queue_idx < ARP_PENDING_QUEUE_SIZE &&
+    while (pending_queue_idx < DNS_PENDING_QUEUE_SIZE &&
             (!pending_queue[pending_queue_idx].socket || strcmp(pending_queue[pending_queue_idx].hostname, resolved_hostname) != 0))
         pending_queue_idx++;
-    if (pending_queue_idx != ARP_PENDING_QUEUE_SIZE)
+    if (pending_queue_idx != DNS_PENDING_QUEUE_SIZE)
     {
         // Tell socket its hostname has been resolved
         pending_queue[pending_queue_idx].socket->on_hostname_resolved(resolved_ip);
@@ -299,6 +317,7 @@ bool DNS::handle_packet(const UDP::packet_t* packet)
         // Free pending queue entry
         pending_queue_size--;
         pending_queue[pending_queue_idx].socket = nullptr;
+        free((void*)pending_queue[pending_queue_idx].hostname);
         pending_queue[pending_queue_idx].hostname = nullptr;
     }
 

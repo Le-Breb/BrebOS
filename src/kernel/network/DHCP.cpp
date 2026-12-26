@@ -13,7 +13,7 @@ uint8_t DHCP::server_mac[MAC_ADDR_LEN] = {};
 
 void DHCP::send_discover()
 {
-    auto header_size = get_request_header_size();
+    auto header_size = get_disc_header_size();
     Ethernet::packet_info_t response_info;
     auto buf = UDP::create_packet(DHCP_SRC_PORT, DHCP_DST_PORT, header_size, *(uint32_t*)Network::broadcast_ip,
                                   (uint8_t*)Network::broadcast_mac, response_info);
@@ -117,7 +117,8 @@ bool DHCP::handle_packet(const UDP::packet_t* udp_packet)
             handle_offer((packet_t*)udp_packet->payload);
             break;
         case DHCP_ACK:
-            handle_ack((packet_t*)udp_packet->payload);
+            handle_ack((packet_t*)udp_packet->payload,
+                       (const uint8_t*)udp_packet + Endianness::switch16(udp_packet->header.length));
             break;
         default:
             return false;
@@ -132,8 +133,8 @@ uint DHCP::packet_valid(const UDP::packet_t* packet)
     uint16_t dst_port = Endianness::switch16(packet->header.dst_port);
     if (src_port != DHCP_DST_PORT || dst_port != DHCP_SRC_PORT)
         return false;
-    size_t len = packet->header.length;
-    if (len < sizeof(packet_t))
+    size_t len = Endianness::switch16(packet->header.length);
+    if (len < UDP::get_header_size() + sizeof(packet_t))
         return false;
     auto dhcp_packet = (packet_t*)packet->payload;
     if (dhcp_packet->op != BOOT_REPLY)
@@ -149,19 +150,21 @@ void DHCP::handle_offer(const packet_t* packet)
     send_request(packet);
 }
 
-void DHCP::handle_ack(const packet_t* packet)
+void DHCP::handle_ack(const packet_t* packet, const uint8_t* end)
 {
     auto* opt = (option_t*)packet->options;
-    const uint8_t* gateway_ip{};
-    while (opt->code != DHCP_OPT_END)
+    const uint8_t* gateway_ip = Network::null_ip; // Router option is not mandatory
+    while ((uint8_t*)(opt + 1) <= end && opt->data + opt->len <= end && opt->code != DHCP_OPT_END)
     {
         switch (opt->code)
         {
             case DHCP_OPT_ROUTER:
-                gateway_ip = opt->data;
+                if (opt->len >= IPV4_ADDR_LEN)
+                    gateway_ip = opt->data;
                 break;
             case DHCP_OPT_SUBNET_MASK:
-                memcpy(Network::subnet_mast, opt->data, IPV4_ADDR_LEN);
+                if (opt->len >= IPV4_ADDR_LEN)
+                    memcpy(Network::subnet_mast, opt->data, IPV4_ADDR_LEN);
                 break;
             default:
                 break;
@@ -176,12 +179,12 @@ bool DHCP::is_dhcp_offer(const UDP::packet_t* packet)
 {
     auto dhcp_packet = (packet_t*)packet->payload;
     option_t* opt = (option_t*)dhcp_packet->options;
-    if ((uint8_t*)opt - packet->payload + sizeof(option_t) > packet->header.length)
+    if ((uint8_t*)opt - (uint8_t*)packet + sizeof(option_t) >= Endianness::switch16(packet->header.length))
         return false;
     while (opt->code != DHCP_OPT_MSG_TYPE)
     {
         opt = (option_t*)((uint8_t*)opt + opt->len + sizeof(option_t));
-        if ((uint8_t*)opt - packet->payload + sizeof(option_t) > packet->header.length)
+        if ((uint8_t*)opt - (uint8_t*)packet + sizeof(option_t) >= Endianness::switch16(packet->header.length))
             return false;
     }
 
@@ -192,12 +195,12 @@ bool DHCP::is_dhcp_ack(const UDP::packet_t* packet)
 {
     auto dhcp_packet = (packet_t*)packet->payload;
     option_t* opt = (option_t*)dhcp_packet->options;
-    if ((uint8_t*)opt - packet->payload + sizeof(option_t) > packet->header.length)
+    if ((uint8_t*)opt - (uint8_t*)packet + sizeof(option_t) >= Endianness::switch16(packet->header.length))
         return false;
     while (opt->code != DHCP_OPT_MSG_TYPE)
     {
         opt = (option_t*)((uint8_t*)opt + opt->len + sizeof(option_t));
-        if ((uint8_t*)opt - packet->payload + sizeof(option_t) > packet->header.length)
+        if ((uint8_t*)opt - (uint8_t*)packet + sizeof(option_t) >= Endianness::switch16(packet->header.length))
             return false;
     }
 

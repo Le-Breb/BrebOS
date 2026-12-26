@@ -63,7 +63,7 @@ void ARP::handle_packet(const packet_t* packet, const Ethernet::packet_t* ethern
             // Write destination MAC address and send packet
             memcpy(packet_info.packet->header.dest, &packet->srchw, MAC_ADDR_LEN);
             Network::send_packet(&packet_info);
-            memset(pending_queue, 0, sizeof(pending_queue));
+            packet_info = {};
         }
     }
 }
@@ -86,7 +86,7 @@ void ARP::resolve_and_send(const Ethernet::packet_info_t* packet_info)
 bool ARP::is_valid(const packet_t* packet)
 {
     if (!(0 == memcmp(&packet->dstpr, &Network::ip, IPV4_ADDR_LEN) ||
-        0 == memcmp(&packet->dstpr, &Network::ip, sizeof(Network::broadcast_ip))))
+        0 == memcmp(&packet->dstpr, &Network::broadcast_ip, IPV4_ADDR_LEN)))
         return false;
     return true;
 }
