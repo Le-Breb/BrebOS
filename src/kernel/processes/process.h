@@ -12,6 +12,7 @@
 
 #include "stdarg.h"
 #include "../utils/Stack.h"
+#include "../utils/string.h"
 
 // Process is ready to be executed
 #define P_READY 0
@@ -143,8 +144,8 @@ public:
 	uint lowest_free_pe;
 	uint free_bytes = 0;
 
-	char* bin_path = nullptr;
-	const char* kernel_name = nullptr; // What this process does, for kernel processes only
+	string bin_path; // Empty for kernel processes
+	string kernel_name; // What this process does, for kernel processes only
 	uint64_t cpu_cycles = 0; // CPU time used, updated by Scheduler::account_cpu_time
 	cpu_state_t cpu_state{}; // Registers
 	cpu_state_t k_cpu_state{}; // Syscall handler registers
@@ -168,7 +169,7 @@ private:
 	/** Frees a terminated process */
 	~Process();
 
-	Process(char* bin_path, uint lowest_free_pe, Memory::page_table_t* page_tables,
+	Process(const string& bin_path, uint lowest_free_pe, Memory::page_table_t* page_tables,
 		Memory::pdt_t* pdt, stack_state_t* stack_state, uint priority, pid_t pid,
 		pid_t ppid, Elf32_Addr k_stack_top);
 
@@ -192,6 +193,12 @@ private:
 public:
 	/** Gets the process' PID */
 	[[nodiscard]] pid_t get_pid() const;
+
+	/** Gets the path of the process' binary, or its kernel name for a kernel process. Never null */
+	[[nodiscard]] const char* get_name() const;
+
+	/** Checks whether this is a kernel process, i.e. it does not run a binary and has no user address space */
+	[[nodiscard]] bool is_kernel_process() const;
 
 	/**
 	 * Terminates a process that exited normally

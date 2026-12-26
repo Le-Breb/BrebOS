@@ -83,13 +83,12 @@ Process::~Process()
     Memory::freea(page_tables);
     Memory::freea(pdt);
 
-    delete bin_path;
     delete[] work_dir;
 
     //printf_info("Process %u exited with code %d", pid, ret_val);
 }
 
-Process::Process(char* bin_path, uint lowest_free_pe, Memory::page_table_t* page_tables,
+Process::Process(const string& bin_path, uint lowest_free_pe, Memory::page_table_t* page_tables,
                  Memory::pdt_t* pdt, stack_state_t* stack_state, uint priority, pid_t pid, pid_t ppid, Elf32_Addr k_stack_top) :
     quantum(0), priority(priority),
     pid(pid), ppid(ppid), k_stack_top(k_stack_top), flags(P_READY),
@@ -114,7 +113,7 @@ Process::Process(char* bin_path, uint lowest_free_pe, Memory::page_table_t* page
             lowest_free_fd = i;
 
     PathView::Component file_name{};
-    work_dir = bin_path ? std::move(VFS::get_file_parent_dentry(bin_path, file_name)).expect()->get_absolute_path() : nullptr;
+    work_dir = is_kernel_process() ? nullptr : std::move(VFS::get_file_parent_dentry(bin_path.c_str(), file_name)).expect()->get_absolute_path();
 
     for (int i = 0; i < HIGHEST_SIGNAL; i++)
         signal_action[i] = SIG_DFL;
@@ -161,6 +160,16 @@ void Process::release_fd(int fd)
 pid_t Process::get_pid() const
 {
     return pid;
+}
+
+const char* Process::get_name() const
+{
+    return is_kernel_process() ? kernel_name.c_str() : bin_path.c_str();
+}
+
+bool Process::is_kernel_process() const
+{
+    return bin_path.empty();
 }
 
 void Process::terminate_with_value(int ret_val)
@@ -327,7 +336,7 @@ pid_t Process::fork()
     auto child_pdt = (Memory::pdt_t*)Memory::calloca(1, sizeof(Memory::pdt_t), false);
 
     // Creat child process
-    auto child = new Process(strdup(bin_path), lowest_free_pe, child_page_tables, child_pdt, &stack_state, priority, child_pid,
+    auto child = new Process(bin_path, lowest_free_pe, child_page_tables, child_pdt, &stack_state, priority, child_pid,
                              pid, k_stack_top);
 
     // Copy PCB
@@ -415,7 +424,7 @@ void Process::send_stats(uint snapshot, const char* state) const
 {
     // Physical memory of the user address space. Kernel processes do not have one
     uint resident = 0, shared = 0;
-    for (uint i = 0; bin_path && i < 768; i++)
+    for (uint i = 0; !is_kernel_process() && i < 768; i++)
     {
         if (!pdt->entries[i])
             continue;
@@ -436,9 +445,9 @@ void Process::send_stats(uint snapshot, const char* state) const
     // bin goes last as it may contain spaces
     HostLink::printf(HostLink::Channel::Stat,
         "proc snap=%u pid=%d ppid=%d state=%s cpu_us=%llu virt_kb=%u res_kb=%u shared_kb=%u fds=%u bin=%s",
-        snapshot, pid, ppid, state, PIT::cycles_to_us(cpu_cycles), bin_path ? memtree.get_total_size() / 1024 : 0,
+        snapshot, pid, ppid, state, PIT::cycles_to_us(cpu_cycles), is_kernel_process() ? 0 : memtree.get_total_size() / 1024,
         resident * (PAGE_SIZE / 1024), shared * (PAGE_SIZE / 1024), num_fds,
-        bin_path ? bin_path : kernel_name ? kernel_name : "[kernel]");
+        get_name());
 }
 
 void Process::update_pte(uint pte, uint frame_id, uint flags, bool update_cache) const

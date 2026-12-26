@@ -66,14 +66,9 @@ void Interrupts::page_fault_handler(const stack_state_t* stack_state)
 
 	// Fault is an error, display debug info and kill process
 	uint err = stack_state->error_code;
-	const char* program_name = "none";
-	if (running_process)
-		program_name = running_process->bin_path ? running_process->bin_path : running_process->kernel_name;
-	if (!program_name)
-		program_name = "[kernel]";
 
 	printf_error("Page fault at address 0x%x caused by instruction at 0x%x", addr, stack_state->eip);
-	printf("Faulty program: %s\n", program_name);
+	printf("Faulty program: %s\n", running_process ? running_process->get_name() : "none");
 	printf(err & 1 ? "Page is present but page protection was violated\n" : "Page is not present\n");
 	printf("Fault was caused by a %s access\n", write_access ? "write" : "read");
 	printf("Fault occurred in %s\n", err & 4 ? "userland" : "kernel land");
@@ -86,7 +81,7 @@ void Interrupts::page_fault_handler(const stack_state_t* stack_state)
 	//printf("SGX: %s\n", err & 32768 ? "True" : "False");
 
 	FB::flush();
-	if (running_process && running_process->bin_path)
+	if (running_process && !running_process->is_kernel_process())
 	{
 		running_process->terminate_with_signal(signal);
 		TRIGGER_TIMER_INTERRUPT
@@ -104,7 +99,7 @@ void Interrupts::gpf_handler(const stack_state* stack_state)
 	FB::flush();
 
 	Process* running_process = Scheduler::get_running_process();
-	if (!running_process || !running_process->bin_path)
+	if (!running_process || running_process->is_kernel_process())
 		irrecoverable_error("General protection fault in kernel");
 	running_process->terminate_with_signal(SIGSEGV);
 	TRIGGER_TIMER_INTERRUPT
@@ -321,10 +316,10 @@ void Interrupts::debug_handler([[maybe_unused]] const cpu_state_t* cpu_state, co
 void Interrupts::invalid_opcode(const stack_state_t* stack_state)
 {
 	const auto running_process = Scheduler::get_running_process();
-	if (running_process && running_process->bin_path)
+	if (running_process && !running_process->is_kernel_process())
 	{
 		printf_error("Invalid opcode at address 0x%x by program '%s'. Aborting", stack_state->eip,
-		             running_process->bin_path);
+		             running_process->get_name());
 		FB::flush();
 		running_process->terminate_with_signal(SIGKILL);
 		TRIGGER_TIMER_INTERRUPT

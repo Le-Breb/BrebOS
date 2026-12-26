@@ -213,7 +213,7 @@ bool Scheduler::execve(Process* p, const char* path, int argc, const char** argv
         return false;
     p->execve_transfer(proc);
     p->set_flag(P_EXEC);
-    HostLink::printf(HostLink::Channel::Process, "exec pid=%d bin=%s", p->pid, proc->bin_path);
+    HostLink::printf(HostLink::Channel::Process, "exec pid=%d bin=%s", p->pid, proc->get_name());
 
     return true;
 }
@@ -429,7 +429,7 @@ int Scheduler::exec(const char* path, pid_t ppid, int argc, const char** argv, c
 
     processes[proc->pid] = proc;
     set_process_ready(proc);
-    HostLink::printf(HostLink::Channel::Process, "exec pid=%d bin=%s", proc->pid, proc->bin_path);
+    HostLink::printf(HostLink::Channel::Process, "exec pid=%d bin=%s", proc->pid, proc->get_name());
 
     return proc->pid;
 }
@@ -599,8 +599,9 @@ void Scheduler::create_kernel_init_process(void* process_host_mem, const uint lo
     stack_state_t dummy_stack_state{};
     uint lwfpe = lowest_free_pe;
     Memory::lowest_free_pe = &lwfpe;
-    Process* k = new (process_host_mem) Process(nullptr, 0, Memory::page_tables, Memory::pdt, &dummy_stack_state,
+    Process* k = new (process_host_mem) Process("", 0, Memory::page_tables, Memory::pdt, &dummy_stack_state,
                          1, pid, pid, ELF32_ADDR_ERR);
+    k->kernel_name = "[kernel]";
     k->lowest_free_pe = lwfpe;
     Memory::lowest_free_pe = &k->lowest_free_pe;
 
@@ -909,7 +910,7 @@ void Scheduler::start_kernel_process(void* eip, const char* name)
     stack_state_t stack_state{};
 
     // Create process
-    auto p = new Process(nullptr, 0, Memory::page_tables, Memory::pdt, &stack_state,
+    auto p = new Process("", 0, Memory::page_tables, Memory::pdt, &stack_state,
                          2, pid, pid, k_stack_top);
 
     p->kernel_name = name;

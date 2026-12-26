@@ -558,9 +558,9 @@ Syscall::SyscallResult Syscall::sleep(Process* p)
 {
     if (const long ns = *(long*)p->cpu_state.ecx)
     {
-        printf_warn("%s called 'sleep' with nano seconds, only seconds are supported for now", p->bin_path);
+        printf_warn("%s called 'sleep' with nano seconds, only seconds are supported for now", p->get_name());
         if (p->kill(SIGQUIT) < 0)
-            irrecoverable_error("couldn't send SIGQUIT to process %d (%s)", p->get_pid(), p->bin_path);
+            irrecoverable_error("couldn't send SIGQUIT to process %d (%s)", p->get_pid(), p->get_name());
         return SyscallResult::ReturnToUser;
     }
 
