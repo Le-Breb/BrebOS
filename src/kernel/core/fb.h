@@ -292,6 +292,8 @@ __attribute__ ((format (printf, 1, 2))) int printf_warn(const char* format, ...)
 [[noreturn]]
 void irrecoverable_error_aux(const char* format, va_list list);
 
+int printf_error_aux(const char* format, va_list list);
+
 int sprintf_aux(char* str, const char* format, va_list list);
 
 int kvprintf(const char* format, void (*output_char_func)(char, int*), void (*output_string_func)(const char*, int*), va_list list);

@@ -207,38 +207,35 @@ void HTTP::send_get(const char* uri)
     socket->send_data(packet, packet_size);
 }
 
-void HTTP::handle_response_continuation(void* packet, uint16_t packet_size)
+void* HTTP::handle_response_continuation(void* packet, uint16_t packet_size)
 {
-    if (buf_size + packet_size > buf_capacity)
-    {
-        // Chunked transfers are headers\r\nlength\r\npayload\r\n
-        // If buf_size + packet_size > buf_capacity, its probably because it's the end of a chunked response, as
-        // 'length' does not account for the trailing \r\n. If it's the case, simply remove 2 to packet size and
-        // proceed normally
-        if (transfer_type == TransferType::Chunked &&
-            buf_size + packet_size == buf_capacity + 2 && memcmp((char*)packet + packet_size - 2, "\r\n", 2) == 0)
-        {
-            if (current_chunk_size == 0)
-            {
-                state = State::RESPONSE_COMPLETE;
-                return;
-            }
-            packet_size -= 2;
-            state = State::RECEIVING_CHUNK_LEN;
-        }
-        else {
-            printf_error("size of received data exceeds buffer capacity");
-            state = State::CLOSED;
-            socket->close(); // Deletes this
-            return;
-        }
-    }
-    memcpy(buf + buf_size, packet, packet_size);
-    buf_size += packet_size;
+    // How many bytes to load: as many bytes yet received in the chunk, clamped by packet size
+    size_t n_bytes = min<size_t>(buf_capacity - buf_size, packet_size);
+    memcpy(buf +  buf_size, packet, n_bytes);
+    buf_size += n_bytes;
+
     update_progress(buf_size, buf_capacity);
 
-    if (transfer_type == TransferType::Regular && buf_size == buf_capacity)
-        state = State::RESPONSE_COMPLETE;
+    if (buf_size == buf_capacity)
+    {
+        if (transfer_type == TransferType::Regular)
+        {
+            state = State::RESPONSE_COMPLETE;
+            return nullptr;
+        }
+        if (transfer_type == TransferType::Chunked)
+        {
+            // Look for trailing \r\n
+            if (packet_size - n_bytes < 2 || memcmp((char*)packet + n_bytes, "\r\n", 2))
+                return fail("HTTP: \\r\\n following a chunk not found, or spanning across TCP packets (not supported yet)");
+            n_bytes += 2;
+            // At this point, though buf_size == buf_capacity, transfer is not over, as chunked transfer only end
+            // with a chunk of length 0. We now expect that chunk
+            state = State::RECEIVING_CHUNK_LEN;
+        }
+    }
+
+    return (char*)packet + n_bytes;
 }
 
 static constexpr uint hex_char_to_uint(char c)
@@ -252,7 +249,7 @@ static constexpr uint hex_char_to_uint(char c)
     return -1U;
 }
 
-/** Gets chunk length and store it in current_chunk_length
+/** Gets chunk length and grows the body buffer accordingly
  *
  * @param packet received packet
  * @param packet_size size of the received packet
@@ -264,95 +261,101 @@ void* HTTP::handle_chunk_length(void* packet, uint16_t packet_size)
     void* end_of_chunk_len = memmem(packet, packet_size, end_of_len_signature, sizeof(end_of_len_signature) - 1);
 
     if (end_of_chunk_len == nullptr)
+        return fail("HTTP: chunk length not found");
+
+    const size_t chunk_len_len = (char*)end_of_chunk_len - (char*)packet;
+    size_t chunk_size = 0;
+    size_t num_digits = 0;
+    for (; num_digits < chunk_len_len; num_digits++)
     {
-        printf_error("Couldn't find chunk length");
-        state = State::CLOSED;
-        socket->close(); // Deletes this
+        const uint digit = hex_char_to_uint(((char*)packet)[num_digits]);
+        if (digit == -1U)
+            break; // Length may be followed by chunk extensions, which are ignored
+        chunk_size = chunk_size * 16 + digit;
+        // Checking the limit at each digit prevents chunk_size from overflowing
+        if (chunk_size > MAX_BODY_SIZE - buf_capacity)
+            return fail("HTTP: response body is too large");
+    }
+    if (num_digits == 0)
+        return fail("HTTP: invalid chunk length");
+
+    if (chunk_size == 0)
+    {
+        const size_t remaining_size = packet_size - chunk_len_len - (sizeof(end_of_len_signature) - 1);
+        if (remaining_size < 2 || memcmp((char*)end_of_chunk_len + sizeof(end_of_len_signature) - 1, "\r\n", 2))
+            return fail("HTTP: \\r\\n following end chunk not found, or spanning across TCP packets (not supported yet)");
+        // A null chunk size indicates the end of a chunked transfer
+        state = State::RESPONSE_COMPLETE;
         return nullptr;
     }
 
-    size_t chunk_len_len = (char*)end_of_chunk_len - (char*)packet;
-    current_chunk_size = 0;
-    for (size_t i = 0; i < chunk_len_len;  i++)
-    {
-        current_chunk_size *= 16;
-        current_chunk_size += hex_char_to_uint(((char*)packet)[i]);
-    }
+    if (!grow_buffer(chunk_size))
+        return nullptr; // this is deleted
+
+    state = State::RECEIVING_RESPONSE;
 
     return (char*)end_of_chunk_len + sizeof(end_of_len_signature) - 1;
 }
 
 void HTTP::on_data_received(void* packet, uint16_t packet_size)
 {
+    // Data is not handled all at once. Next points to the following data to be processed in the packet, if any
+    // It is null otherwise
+    void* next = packet;
     switch (state)
     {
         case State::GET_SENT: // Get response
-            handle_response_descriptor(packet, packet_size);
+            next = handle_response_descriptor(packet, packet_size);
             break;
         case State::RECEIVING_CHUNK_LEN:
         {
-            if (void* content = handle_chunk_length(packet, packet_size))
-            {
-                uint16_t content_size = packet_size - ((char*)content - (char*)packet);
-                handle_response_continuation(content, content_size);
-            }
-
+            next = handle_chunk_length(packet, packet_size);
             break;
         }
         case State::RECEIVING_RESPONSE: // Get response body
         {
-            handle_response_continuation(packet, packet_size);
+            next = handle_response_continuation(packet, packet_size);
             break;
         }
         default:
             printf("HTTP packet received while on state %d\n", (int)state);
-            socket->close();
-            break;
+            socket->close(); // Deletes this
+            return;
     }
+
+    if (next == nullptr)
+        return; // 'this' may be deleted at this point
+
+    if (const uint16_t next_size = packet_size - ((char*)next - (char*)packet))
+        on_data_received(next, next_size);
 }
 
-void HTTP::handle_response_descriptor(const void* packet, uint16_t packet_size)
+void* HTTP::handle_response_descriptor(const void* packet, uint16_t packet_size)
 {
     response = new response_t(packet, packet_size);
 
     if (response->method == nullptr)
-    {
-        printf("malformed HTTP packet received\n");
-        state = State::CLOSED;
-        socket->close(); // Deletes this
-        return;
-    }
+        return fail("HTTP: malformed response");
     if (!(state == State::GET_SENT && response->status == HTTP_OK))
     {
         if (response->status == HTTP_MOVED_PERMANENTLY)
         {
             auto location_header = response->get_header("Location");
-            printf_warn("Redirected to %s. This is likely to happen for websites that redirect HTTP to HTTPS",
-                location_header ? location_header->value : "(no Location header)");
+            return fail("HTTP: redirected to %s. This is likely to happen for websites that redirect HTTP to HTTPS",
+                        location_header ? location_header->value : "(no Location header)");
         }
-        else if (response->status == HTTP_SERVICE_UNAVAILABLE)
-            printf_warn("Service is unavailable");
-        else
-            printf_warn("Incoherent HTTP response or status is not OK\n");
-        state = State::CLOSED;
-        socket->close(); // Deletes this
-        return;
+        if (response->status == HTTP_SERVICE_UNAVAILABLE)
+            return fail("HTTP: service is unavailable");
+        return fail("HTTP: status is not OK (%d)", response->status);
     }
 
     char* cpacket = (char*)packet;
     void* end_of_headers = nullptr;
     constexpr char end_of_headers_signature[] = "\r\n\r\n";
     if ((end_of_headers = memmem(cpacket, packet_size, end_of_headers_signature, sizeof(end_of_headers_signature) - 1)) == nullptr)
-    {
-        printf_error("Couldn't find end of HTTP headers");
-        state = State::CLOSED;
-        socket->close(); // Deletes this
-        return;
-    }
+        return fail("HTTP: end of headers not found");
     end_of_headers = (char*)end_of_headers + sizeof(end_of_headers_signature) - 1;
-    size_t payload_size = packet_size - ((char*)end_of_headers - cpacket);
     size_t content_len = 0;
-    void* content_start = end_of_headers;
 
     auto content_length_header = response->get_header("Content-Length");
     if (content_length_header == nullptr)
@@ -361,73 +364,70 @@ void HTTP::handle_response_descriptor(const void* packet, uint16_t packet_size)
         if (auto transfer_type_header = response->get_header("Transfer-Encoding"))
         {
             if (strcmp(transfer_type_header->value, "chunked") != 0)
-            {
-                printf_error("Unsupported transfer type: %s\n", transfer_type_header->value);
-                state = State::CLOSED;
-                socket->close(); // Deletes this
-                return;
-            }
+                return fail("HTTP: unsupported transfer type: %s", transfer_type_header->value);
 
             state = State::RECEIVING_CHUNK_LEN;
             transfer_type = TransferType::Chunked;
 
-            // Get chunk length length
-            constexpr char end_of_content_len_len_signature[] = "\r\n";
-            void* end_of_content_len = memmem(end_of_headers, payload_size, end_of_content_len_len_signature, sizeof(end_of_content_len_len_signature) - 1);
-            if (end_of_content_len == nullptr)
-            {
-                printf_error("Couldn't find HTTP chunk length");
-                state = State::CLOSED;
-                socket->close(); // Deletes this
-                return;
-            }
-            size_t content_len_len = (char*)end_of_content_len - (char*)end_of_headers;
-            // Get chunk length
-            for (size_t i = 0; i < content_len_len; i++)
-            {
-                content_len *= 16;
-                content_len += hex_char_to_uint(((char*)end_of_headers)[i]);
-            }
-            current_chunk_size = content_len;
-            content_start = (char*)end_of_content_len + sizeof(end_of_content_len_len_signature) - 1;
+            return end_of_headers;
         }
-        else
-        {
-            printf("No content length header\n");
-            state = State::CLOSED;
-            socket->close(); // Deletes this
-            return;
-        }
-    }
-    else
-    {
-        size_t content_len_len = 0;
-        while (content_length_header->value[content_len_len])
-        {
-            content_len *= 10;
-            content_len += content_length_header->value[content_len_len] - '0';
-            content_len_len++;
-        }
+
+        return fail("HTTP: no Content-Length header");
     }
 
-    state = State::RECEIVING_RESPONSE;
+    // Regular transfer
+
+    size_t content_len_len = 0;
+    while (const char c = content_length_header->value[content_len_len])
+    {
+        // Checking the limit at each digit prevents content_len from overflowing
+        if (!DIGIT(c) || (content_len = content_len * 10 + (c - '0')) > MAX_BODY_SIZE)
+            return fail("HTTP: invalid or too large Content-Length: %s", content_length_header->value);
+        content_len_len++;
+    }
+
+    transfer_type = TransferType::Regular;
+
+    if (content_len == 0)
+    {
+        state = State::RESPONSE_COMPLETE;
+        return nullptr;
+    }
 
     // Create a buffer to store response body
-    buf_capacity = content_len;
-    buf = new uint8_t[buf_capacity];
+    if (!grow_buffer(content_len))
+        return nullptr; // this is deleted
 
-    // Copy remaining data. It's not necessarily content_len bytes long as chunked responses can be split by TCP
-    const size_t received_size = packet_size - ((char*)content_start - (char*)packet);
-    const size_t data_size = min(received_size, (size_t)buf_capacity); // Server may send more than it declared
-    memcpy(buf, content_start, data_size);
+    // The body may span several packets: its beginning, if present in this one, is handled like the rest of it
+    state = State::RECEIVING_RESPONSE;
+    return end_of_headers;
+}
 
-    buf_size = data_size;
-    if (transfer_type == TransferType::Regular && buf_size == buf_capacity)
-        state = State::RESPONSE_COMPLETE; // The whole body was in the first packet
+void* HTTP::fail(const char* format, ...)
+{
+    va_list list;
+    va_start(list, format);
+    printf_error_aux(format, list);
+    va_end(list);
 
-    if (buf_size)
-        update_progress(buf_size, buf_capacity);
-    //printf("Received %u/%u bytes\n", buf_size, buf_capacity);
+    state = State::CLOSED;
+    socket->close(); // Deletes this
+    return nullptr;
+}
+
+bool HTTP::grow_buffer(size_t size)
+{
+    // On failure, buf is left untouched and gets freed on connection termination
+    auto new_buf = (uint8_t*)realloc(buf, buf_capacity + size);
+    if (new_buf == nullptr)
+    {
+        fail("HTTP: not enough memory to store response body");
+        return false;
+    }
+
+    buf = new_buf;
+    buf_capacity += size;
+    return true;
 }
 
 void HTTP::on_connection_terminated(const char* error_message)
@@ -443,8 +443,8 @@ void HTTP::on_connection_terminated(const char* error_message)
                 printf("%c", buf[i]);
             FB::putchar('\n');
         }
-        else
-            printf_error("HTTP closed with incomplete response: %d/%d", buf_size, buf_capacity);
+        else if (state != State::CLOSED) // Otherwise, fail() already reported the error
+            printf_error("HTTP closed with incomplete response: %zu/%zu", buf_size, buf_capacity);
     }
 
     state = State::CLOSED;

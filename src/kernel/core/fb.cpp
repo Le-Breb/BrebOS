@@ -1281,6 +1281,16 @@ __attribute__ ((format (printf, 1, 2))) int printf_error(const char* format, ...
     MSG_PRINTF(error, format)
 }
 
+int printf_error_aux(const char* format, va_list list)
+{
+    FB::error_decorator();
+    FB::putchar(' ');
+    const int i = kvprintf(format, output_funcs(kprintf_output), list);
+    FB::putchar(' ');
+    FB::error();
+    return i;
+}
+
 __attribute__ ((format (printf, 1, 2))) int printf_info(const char* format, ...)
 {
     MSG_PRINTF(info, format)

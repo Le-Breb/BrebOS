@@ -33,6 +33,7 @@ extern "C" bool fpu_init_asm_();
 // Todo: make signals be able to interrupt sleep
 // Todo: refactor scheduler
 // Todo: more robust TCP stack
+// Todo: HTTP: support chunk delimiters (length line, trailing \r\n) spanning across TCP packets
 // Todo: add a deallocator for register_physical_data and identity_map and physically_aligned_malloc
 // Todo: check global code review
 // Todo: add an LRU cache for evictable dentries and free some space from there. Full virtual entries (like /dev/null) should have an additional refcount held by VFS to never be put in LRU

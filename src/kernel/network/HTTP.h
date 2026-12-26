@@ -80,7 +80,7 @@ public:
 
     void* handle_chunk_length(void* packet, uint16_t packet_size);
 
-    void handle_response_continuation(void* packet, uint16_t packet_size);
+    void* handle_response_continuation(void* packet, uint16_t packet_size);
 
     void on_data_received(void* packet, uint16_t packet_size) override;
 
@@ -89,8 +89,10 @@ public:
 private:
     static list<HTTP*> instances;
     uint8_t* buf = nullptr;
-    uint16_t buf_capacity = 0;
-    uint16_t buf_size = 0;
+    // Arbitrary limit (not from any standard), as the whole body is stored in kernel memory
+    static constexpr size_t MAX_BODY_SIZE = 16 * 1024 * 1024;
+    size_t buf_capacity = 0;
+    size_t buf_size = 0;
     request_t* request = nullptr;
     response_t* response = nullptr;
 
@@ -100,7 +102,19 @@ private:
 
     State state = State::CLOSED;
     TransferType transfer_type = TransferType::Regular;
-    uint16_t current_chunk_size = 0;
+
+    /**
+     * Reports an error and closes the connection, which deletes this
+     * @return nullptr, so that packet handlers can directly return the result
+     */
+    __attribute__((format(printf, 2, 3))) void* fail(const char* format, ...);
+
+    /**
+     * Grows the body buffer. On failure, closes the connection, which deletes this
+     * @param size number of bytes to add
+     * @return whether the buffer was grown
+     */
+    [[nodiscard]] bool grow_buffer(size_t size);
 
     static uint16_t atoi(const char* str);
 
@@ -130,7 +144,7 @@ private:
 
     static void display_response(const response_t* response);
 
-    void handle_response_descriptor(const void* packet, uint16_t packet_size);
+    void* handle_response_descriptor(const void* packet, uint16_t packet_size);
 
     // Socket listener callback
     void on_connection_terminated(const char* error_message) override;
