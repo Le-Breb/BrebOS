@@ -41,45 +41,54 @@ void* GDB::find_elf_text_base_addr(const char* elf_name)
     if (fd < 0)
         ret_err("%s: couldn't open ELF '%s'", __PRETTY_FUNCTION__, elf_name)
 
+    // Same as ret_err, once the file is open
+#undef ret_err
+#define ret_err(msg, ...) {p->close(fd); free(shdrs); delete[] shstrtab; free(abs_path); printf_warn(msg, __VA_ARGS__); return nullptr;}
+    Elf32_Shdr* shdrs = nullptr;
+    char* shstrtab = nullptr;
+
     // Get global headers
     Elf32_Ehdr ehdr;
     if (0 > p->read(fd, &ehdr, sizeof(Elf32_Ehdr)))
         ret_err("%s: couldn't read ELF header", __PRETTY_FUNCTION__);
+    if (ehdr.e_shentsize != sizeof(Elf32_Shdr) || ehdr.e_shstrndx >= ehdr.e_shnum)
+        ret_err("%s: invalid section headers in ELF '%s'", __PRETTY_FUNCTION__, elf_name);
 
-    // Following errors aren't unrecoverable, but im too lazzy to properly free buffers before returning
     // Get sections
-    auto* shdrs = (Elf32_Shdr*)malloc(ehdr.e_shnum * ehdr.e_shentsize);
+    shdrs = (Elf32_Shdr*)malloc(sizeof(Elf32_Shdr) * ehdr.e_shnum);
     if (0 > p->lseek(fd, ehdr.e_shoff, SEEK_SET))
-        irrecoverable_error("%s: couldn't lseek", __PRETTY_FUNCTION__);
+        ret_err("%s: couldn't lseek", __PRETTY_FUNCTION__);
     if (0 > p->read(fd, shdrs, sizeof(Elf32_Shdr) * ehdr.e_shnum))
-        irrecoverable_error("%s: couldn't read ELF SHDRs", __PRETTY_FUNCTION__);
+        ret_err("%s: couldn't read ELF SHDRs", __PRETTY_FUNCTION__);
 
     // Get shstrtab
     const auto& sh_strtab_hdr = shdrs[ehdr.e_shstrndx];
-    char* shstrtab = new char[sh_strtab_hdr.sh_size];
+    shstrtab = new char[sh_strtab_hdr.sh_size + 1]{}; // Null terminated even if the ELF is corrupted
     if (0 > p->lseek(fd, sh_strtab_hdr.sh_offset, SEEK_SET))
-        irrecoverable_error("%s: couldn't lseek", __PRETTY_FUNCTION__);
+        ret_err("%s: couldn't lseek", __PRETTY_FUNCTION__);
     if (0 > p->read(fd, shstrtab, sh_strtab_hdr.sh_size))
-        irrecoverable_error("%s: couldn't shstrtab", __PRETTY_FUNCTION__);
+        ret_err("%s: couldn't shstrtab", __PRETTY_FUNCTION__);
 
     // Find .text section
     Elf32_Shdr* text_shdr = nullptr;
     for (auto i = 1; i < ehdr.e_shnum; i++)
-        if (!strcmp(&shstrtab[shdrs[i].sh_name], ".text"))
+        if (shdrs[i].sh_name < sh_strtab_hdr.sh_size && !strcmp(&shstrtab[shdrs[i].sh_name], ".text"))
         {
             text_shdr = shdrs + i;
             break;
         }
 
     if (!text_shdr)
-        irrecoverable_error("%s: couldn't find .text", __PRETTY_FUNCTION__);
+        ret_err("%s: couldn't find .text", __PRETTY_FUNCTION__);
 
+    void* text_addr = (void*)text_shdr->sh_addr;
     p->close(fd);
     free(abs_path);
     free(shdrs);
     delete[] shstrtab;
+#undef ret_err
 
-    return (void*) text_shdr->sh_addr;
+    return text_addr;
 }
 
 char* GDB::add_prefix_to_elf_name(const char* path, const char* prefix)
@@ -154,11 +163,12 @@ void GDB::unload_elf(const char* elf_name)
     {
         if (!strcmp(pi.path, abs_path))
         {
-            delete pi.path;
+            const process_info unloaded = pi; // pi is destroyed by remove
             free(abs_path);
-            *gdb_struct = pi;
-            loaded_processes.remove(pi);
-            __gdb_unload_process(); // Trigger python breakpoint handler
+            *gdb_struct = unloaded;
+            loaded_processes.remove(unloaded);
+            __gdb_unload_process(); // Trigger python breakpoint handler, which reads path
+            free((void*)unloaded.path);
             return;
         }
     }
