@@ -26,7 +26,7 @@ void GDT::set_entry(uint num, uint base, uint limit, char access, char granulari
 void GDT::setup_tss(uint gdt_entry, uint ss0, uint esp0)
 {
 	uint base = (uint) &tss;
-	uint limit = base + sizeof(tss_entry_t);
+	uint limit = sizeof(tss_entry_t) - 1;
 
 	set_entry(gdt_entry, base, limit, (char) TSS_SEGMENT_ACCESS, 0x00);
 
@@ -35,6 +35,7 @@ void GDT::setup_tss(uint gdt_entry, uint ss0, uint esp0)
 
 	tss.ss0 = ss0;
 	tss.esp0 = esp0;
+	tss.iomap_base = sizeof(tss_entry_t); // No I/O bitmap: user mode can't access any port
 
 	tss.cs = 0x0b;
 	tss.ss = tss.ds = tss.es = tss.fs = tss.gs = 0x13;

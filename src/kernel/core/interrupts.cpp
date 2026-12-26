@@ -173,7 +173,12 @@ __attribute__((no_instrument_function))
 void interrupt_handler(uint kesp, cpu_state_t cpu_state, uint interrupt, stack_state_t stack_state)
 {
 	if (PIC::is_spurious(interrupt))
-		return; // Do not acknowledge — no real interrupt was in service
+	{
+		// Do not acknowledge — no real interrupt was in service. For the slave, the master did see a real IRQ2 though
+		if (interrupt == PIC2_END_INTERRUPT)
+			PIC::acknowledge(PIC1_START_INTERRUPT + 2);
+		return;
+	}
 	switch (interrupt)
 	{
 		case InterruptNumber::DEBUG:

@@ -51,9 +51,14 @@ vector<multiboot_memory_map_t> Multiboot::get_mmap()
 	}
 
 	multiboot_tag_mmap_t* mmap = (multiboot_tag_mmap_t*)mmap_ptr;
-	for (multiboot_mmap_entry* mmap_entry = mmap->entries; (uint32_t)((uint8_t*)mmap_entry - (uint8_t*)mmap) < mmap->
-		 size; mmap_entry = (multiboot_mmap_entry*)((uint8_t*)mmap_entry + mmap->entry_size))
-		entries.push_back(*mmap_entry);
+	if (mmap->entry_size < sizeof(multiboot_mmap_entry))
+	{
+		printf_error("%s: invalid mmap entry size: %u", __PRETTY_FUNCTION__, (uint)mmap->entry_size);
+		return {};
+	}
+	for (uint32_t offset = offsetof(multiboot_tag_mmap_t, entries); offset + sizeof(multiboot_mmap_entry) <= mmap->size;
+		 offset += mmap->entry_size)
+		entries.push_back(*(multiboot_mmap_entry*)((uint8_t*)mmap + offset));
 
 	return entries;
 }
@@ -66,10 +71,14 @@ void Multiboot::init(const multiboot_info_t* multiboot_info)
 
 void* Multiboot::get_tag(uint32_t type)
 {
+	if (!multiboot_info)
+		return nullptr;
+
 	auto* ptr = (uint8_t*)multiboot_info->tags; // skip total_size and reserved
-	while ((uint32_t)(ptr - (uint8_t*)multiboot_info) < multiboot_info->total_size) {
+	const uint8_t* end = (uint8_t*)multiboot_info + multiboot_info->total_size;
+	while (ptr + sizeof(multiboot_tag) <= end) {
 		auto* tag = (struct multiboot_tag*)ptr;
-		if (tag->type == 0)
+		if (tag->type == 0 || tag->size < sizeof(multiboot_tag) || tag->size > (size_t)(end - ptr))
 			return nullptr;
 
 		if (tag->type == type)

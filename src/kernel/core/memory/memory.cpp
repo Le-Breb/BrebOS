@@ -499,16 +499,15 @@ namespace Memory
 
         for (const auto& mem_region : multiboot_mmap)
         {
-            if (mem_region.type == MULTIBOOT_MEMORY_AVAILABLE)
+            constexpr uint64_t max_addr = (uint64_t)1 << 32;
+            if (mem_region.type == MULTIBOOT_MEMORY_AVAILABLE || mem_region.addr >= max_addr)
                 continue;
 
-            const uint num_frames = (mem_region.len + PAGE_SIZE - 1) / PAGE_SIZE;
-            const uintptr_t base_aligned_addr = PAGE_ALIGN(mem_region.addr);
-            const uint base_aligned_frame_id = base_aligned_addr / PAGE_SIZE;
-
-            for (uint i = 0; i < num_frames; i++)
+            const uint64_t region_end = min(mem_region.addr + mem_region.len, max_addr);
+            const uint end_frame_id = (region_end + PAGE_SIZE - 1) / PAGE_SIZE;
+            for (uint frame_id = mem_region.addr / PAGE_SIZE; frame_id < end_frame_id; frame_id++)
             {
-                if (const uint frame_id = base_aligned_frame_id + i; FRAME_FREE(frame_id))
+                if (FRAME_FREE(frame_id))
                     MARK_FRAME_USED(frame_id);
             }
         }
