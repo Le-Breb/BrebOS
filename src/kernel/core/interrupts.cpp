@@ -48,10 +48,17 @@ void Interrupts::page_fault_handler(const stack_state_t* stack_state)
 	__asm__ volatile("mov %%cr2, %0" : "=r"(addr)); // Get addr from CR2
 	bool write_access = stack_state->error_code & 2; // Check if the fault was caused by a write access
 
-	// Address spaces and the page cache must not change under a process sleeping in the kernel section
-	const bool was_locked = Scheduler::enter_kernel_section();
-	const int signal = Memory::page_fault_handler(Scheduler::get_running_process(), addr, write_access);
-	Scheduler::preemption_lock = was_locked;
+	Process* running_process = Scheduler::get_running_process();
+	int signal;
+	if (running_process)
+	{
+		// Address spaces and the page cache must not change under a process sleeping in the kernel section
+		const bool was_locked = Scheduler::enter_kernel_section();
+		signal = Memory::page_fault_handler(running_process, addr, write_access);
+		Scheduler::preemption_lock = was_locked;
+	}
+	else // Interrupt while the CPU was idle: likely a kernel bug, unless a lazy kernel page was accessed
+		signal = Memory::page_fault_handler(Memory::kernel_process, addr, write_access);
 
 	// If the fault is handled, then it's not an error, simpy return and resume execution.
 	if (!signal)
@@ -59,10 +66,14 @@ void Interrupts::page_fault_handler(const stack_state_t* stack_state)
 
 	// Fault is an error, display debug info and kill process
 	uint err = stack_state->error_code;
-	Process* running_process = Scheduler::get_running_process();
+	const char* program_name = "none";
+	if (running_process)
+		program_name = running_process->bin_path ? running_process->bin_path : running_process->kernel_name;
+	if (!program_name)
+		program_name = "[kernel]";
 
 	printf_error("Page fault at address 0x%x caused by instruction at 0x%x", addr, stack_state->eip);
-	printf("Faulty program: %s\n", running_process->bin_path ? running_process->bin_path : "KERNEL");
+	printf("Faulty program: %s\n", program_name);
 	printf(err & 1 ? "Page is present but page protection was violated\n" : "Page is not present\n");
 	printf("Fault was caused by a %s access\n", write_access ? "write" : "read");
 	printf("Fault occurred in %s\n", err & 4 ? "userland" : "kernel land");
@@ -75,7 +86,7 @@ void Interrupts::page_fault_handler(const stack_state_t* stack_state)
 	//printf("SGX: %s\n", err & 32768 ? "True" : "False");
 
 	FB::flush();
-	if (running_process->bin_path)
+	if (running_process && running_process->bin_path)
 	{
 		running_process->terminate_with_signal(signal);
 		TRIGGER_TIMER_INTERRUPT
@@ -92,7 +103,10 @@ void Interrupts::gpf_handler(const stack_state* stack_state)
 	       stack_state->esp, stack_state->ss);
 	FB::flush();
 
-	Scheduler::get_running_process()->terminate_with_signal(SIGSEGV);
+	Process* running_process = Scheduler::get_running_process();
+	if (!running_process || !running_process->bin_path)
+		irrecoverable_error("General protection fault in kernel");
+	running_process->terminate_with_signal(SIGSEGV);
 	TRIGGER_TIMER_INTERRUPT
 }
 
@@ -307,9 +321,10 @@ void Interrupts::debug_handler([[maybe_unused]] const cpu_state_t* cpu_state, co
 void Interrupts::invalid_opcode(const stack_state_t* stack_state)
 {
 	const auto running_process = Scheduler::get_running_process();
-	if (const char* bin_path = running_process->bin_path; bin_path)
+	if (running_process && running_process->bin_path)
 	{
-		printf_error("Invalid opcode at address 0x%x by program '%s'. Aborting", stack_state->eip, bin_path);
+		printf_error("Invalid opcode at address 0x%x by program '%s'. Aborting", stack_state->eip,
+		             running_process->bin_path);
 		FB::flush();
 		running_process->terminate_with_signal(SIGKILL);
 		TRIGGER_TIMER_INTERRUPT
