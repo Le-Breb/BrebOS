@@ -7,6 +7,8 @@
 #include <linux/limits.h>
 #include "../core/fb.h"
 #include <fcntl.h>
+
+#include "../core/keyboard.h"
 #include "../core/memory/memory.h"
 
 FileInterface::FileInterface(int fd, int flags, uint64_t offset, FileType type) : fd(fd), flags(flags), offset(offset), type(type)
@@ -162,9 +164,16 @@ TTY::TTY(int fd, int flags, Target target) : FileInterface(fd, flags, 0, FileTyp
 {
 }
 
-int TTY::read([[maybe_unused]] void* buf, [[maybe_unused]] uint count)
+int TTY::read(void* buf, uint count)
 {
-    return -EIO; // Terminal input is not supported yet
+    if (!count)
+        return 0;
+
+    const int key = Keyboard::get_key();
+    if (key < 0)
+        return key;
+    *(char*)buf = (char)key;
+    return 1;
 }
 
 off_t TTY::lseek([[maybe_unused]] off_t offset, [[maybe_unused]] int whence)
