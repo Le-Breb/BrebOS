@@ -232,6 +232,25 @@ public:
 };
 
 /**
+ * Keeps other processes out of the kernel section until the enclosing scope is left. Waits to enter it if a process
+ * sleeps in it. Can be nested. Does not protect from interrupt handlers, see InterruptsDisabled.
+ * @note Not left if the scope never ends, e.g. when giving the CPU away from a terminated process
+ */
+class KernelSection
+{
+	const bool was_locked;
+
+public:
+	[[nodiscard]]
+	KernelSection() : was_locked(Scheduler::enter_kernel_section()) {}
+
+	~KernelSection() { Scheduler::preemption_lock = was_locked; }
+
+	KernelSection(const KernelSection&) = delete;
+	KernelSection& operator=(const KernelSection&) = delete;
+};
+
+/**
  * Gives the code of the enclosing scope the environment of a syscall handler, then restores the previous state when
  * the scope is left:
  * - Preemption disabled, otherwise another process could be scheduled in the middle of e.g. a kernel allocation.
@@ -241,13 +260,13 @@ public:
  */
 class SyscallLikeSection
 {
-	const bool was_locked = Scheduler::preemption_lock;
+	const KernelSection section;
 	const bool interrupts_were_enabled = Interrupts::are_enabled();
 
 public:
+	[[nodiscard]]
 	SyscallLikeSection()
 	{
-		Scheduler::enter_kernel_section();
 		Interrupts::enable_asm();
 	}
 
@@ -255,7 +274,6 @@ public:
 	{
 		if (!interrupts_were_enabled)
 			Interrupts::disable_asm();
-		Scheduler::preemption_lock = was_locked;
 	}
 
 	SyscallLikeSection(const SyscallLikeSection&) = delete;

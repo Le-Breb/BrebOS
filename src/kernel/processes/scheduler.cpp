@@ -278,8 +278,7 @@ bool Scheduler::can_io_sleep()
 void Scheduler::io_sleep(const volatile uint8_t& done, uint timeout_ms)
 {
     // The completion interrupt must not fire between the check and the sleep
-    const bool interrupts_were_enabled = Interrupts::are_enabled();
-    Interrupts::disable_asm();
+    const InterruptsDisabled no_irq;
 
     if (!done)
     {
@@ -290,9 +289,6 @@ void Scheduler::io_sleep(const volatile uint8_t& done, uint timeout_ms)
         TRIGGER_TIMER_INTERRUPT
         // get_next_process locked preemption again before resuming us
     }
-
-    if (interrupts_were_enabled)
-        Interrupts::enable_asm();
 }
 
 bool Scheduler::is_io_sleep_over()
@@ -632,7 +628,7 @@ bool Scheduler::signal_handling(Process* p)
     // If the kernel section is not free, signals will be handled next time p is resumed
     if (preemption_lock || io_sleeper)
         return false;
-    preemption_lock = true;
+    const KernelSection section;
     const auto context = p->signals_contexts.peek();
     if (!context)
         irrecoverable_error("%s: process blocked signals stack is empty", __PRETTY_FUNCTION__);
@@ -690,11 +686,9 @@ bool Scheduler::signal_handling(Process* p)
         ((uint*)p->stack_state.esp)[1] = signal; // Push signal number to the stack, as argument for the signal handler
         p->stack_state.eip = (uint)p->signal_action[signal];
 
-        preemption_lock = false;
         return true;
     }
 
-    preemption_lock = false;
     return false;
 }
 

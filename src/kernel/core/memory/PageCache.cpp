@@ -76,9 +76,8 @@ namespace Memory
         while (true)
         {
             PIT::sleep(1000);
-            Scheduler::enter_kernel_section();
+            const KernelSection section;
             flush_dirty_inodes();
-            Scheduler::preemption_lock = false;
         }
     }
 }

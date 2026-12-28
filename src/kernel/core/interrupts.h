@@ -127,4 +127,25 @@ public:
 	static void exception_handler(uint exception, const stack_state_t* stack_state);
 };
 
+/**
+ * Disables interrupts until the enclosing scope is left, to access data shared with an interrupt handler. Can be nested
+ */
+class InterruptsDisabled
+{
+	const bool were_enabled = Interrupts::are_enabled();
+
+public:
+	[[nodiscard]]
+	InterruptsDisabled() { Interrupts::disable_asm(); }
+
+	~InterruptsDisabled()
+	{
+		if (were_enabled)
+			Interrupts::enable_asm();
+	}
+
+	InterruptsDisabled(const InterruptsDisabled&) = delete;
+	InterruptsDisabled& operator=(const InterruptsDisabled&) = delete;
+};
+
 #endif /* INCLUDE_INTERRUPTS_H */

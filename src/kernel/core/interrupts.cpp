@@ -53,9 +53,8 @@ void Interrupts::page_fault_handler(const stack_state_t* stack_state)
 	if (running_process)
 	{
 		// Address spaces and the page cache must not change under a process sleeping in the kernel section
-		const bool was_locked = Scheduler::enter_kernel_section();
+		const KernelSection section;
 		signal = Memory::page_fault_handler(running_process, addr, write_access);
-		Scheduler::preemption_lock = was_locked;
 	}
 	else // Interrupt while the CPU was idle: likely a kernel bug, unless a lazy kernel page was accessed
 		signal = Memory::page_fault_handler(Memory::kernel_process, addr, write_access);

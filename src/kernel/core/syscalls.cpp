@@ -50,19 +50,19 @@ Syscall::SyscallResult Syscall::get_key()
 [[noreturn]]
 void Syscall::dispatcher(const cpu_state_t* cpu_state, const stack_state_t* stack_state)
 {
-    // As syscalls are not concurrency-proof (yet ?), preemption is prevented by setting this lock.
-    // Interrupt_timer still runs, but won't call schedule and simply resume this syscall.
-    // This waits if another process is sleeping in the middle of a syscall
-    Scheduler::enter_kernel_section();
-
     Process* p = Scheduler::get_running_process();
-
-    // Update PCB
-    p->cpu_state = *cpu_state;
-    p->stack_state = *stack_state;
 
     const SyscallResult result = [&]()
     {
+        // As syscalls are not concurrency-proof (yet ?), preemption is prevented by entering the kernel section.
+        // Interrupt_timer still runs, but won't call schedule and simply resume this syscall.
+        // This waits if another process is sleeping in the middle of a syscall
+        const KernelSection section;
+
+        // Update PCB
+        p->cpu_state = *cpu_state;
+        p->stack_state = *stack_state;
+
         switch (cpu_state->eax)
         {
             case SyscallNumber::TERMINATE_PROCESS:
@@ -191,8 +191,6 @@ void Syscall::dispatcher(const cpu_state_t* cpu_state, const stack_state_t* stac
                 return SyscallResult::ReturnToUser;
         }
     }();
-
-    Scheduler::preemption_lock = false;
 
     switch (result)
     {
