@@ -2,6 +2,7 @@
 #include "IO.h"
 #include "../processes/scheduler.h"
 #include "system.h"
+#include <errno.h>
 
 uint32_t PIT::tsc_ticks_per_us = 0;
 
@@ -126,18 +127,25 @@ void sleep_cycles(uint64_t cycles)
 }
 
 __attribute__((no_instrument_function))
-void PIT::sleep(uint ms)
+int PIT::sleep(uint ms)
 {
     const uint num_ticks_to_wait = (uint)((float)TICKS_PER_SEC * (float)ms / 1000.f);
-    if (num_ticks_to_wait == 0)
-        sleep_cycles(tsc_ticks_per_us * ms * 1000);
-    else
+    if (num_ticks_to_wait == 0) // Duration < 1 tick, spin wait
     {
-        Scheduler::set_process_asleep(Scheduler::get_running_process(), ms);
-        if (Scheduler::preemption_lock)
-            Scheduler::critical_section_preempt_exit = true;
-        TRIGGER_TIMER_INTERRUPT
+        sleep_cycles(tsc_ticks_per_us * ms * 1000);
+        return 0;
     }
+
+    // Kernel processes call this outside the kernel section, whereas wait() must be called in it
+    const KernelSection section;
+    WaitQueue queue; // Nobody wakes it up: only the timeout or a signal ends the wait
+    const uint start_tick = get_tick();
+    if (queue.wait([] { return false; }, ms) == -ETIMEDOUT)
+        return 0;
+
+    // Interrupted by a signal
+    const uint elapsed_ms = (get_tick() - start_tick) * CLOCK_TICK_MS;
+    return elapsed_ms < ms ? ms - elapsed_ms : 0;
 }
 
 void PIT::spin_sleep(uint us)

@@ -658,9 +658,8 @@ int SysdepImpl<SetUid>::operator()(uid_t uid) {
 }
 
 int SysdepImpl<Sleep>::operator()(time_t *secs, long *nanos) {
-    do_syscall(SyscallNumber::SLEEP, secs, nanos);
-
-    return 0;
+    // Replaces secs and nanos with the time left
+    return sc_error(do_syscall(SyscallNumber::SLEEP, secs, nanos));
 }
 
 int SysdepImpl<Symlink>::operator()(const char *target_path, const char *link_path) {

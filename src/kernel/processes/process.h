@@ -23,8 +23,6 @@
 #define P_SYSCALL_INTERRUPTED 2
 // Process is terminated, but not freed for its parent to get info from it
 #define P_ZOMBIE 16
-// Process is sleeping
-#define P_SLEEPING 32
 // Process is about to be replaced because of an exec
 #define P_EXEC 64
 // Process is waiting for the kernel section, held by a process sleeping until an I/O completes
@@ -223,8 +221,6 @@ public:
 
 	/** Checks whether the program is terminated */
 	[[nodiscard]] bool is_terminated() const;
-
-	[[nodiscard]] bool is_sleeping() const;
 
 	[[nodiscard]] bool is_zombie() const;
 

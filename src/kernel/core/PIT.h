@@ -53,9 +53,10 @@ public:
 	/**
 	 * Sleeps for ms milliseconds
 	 * @parameter ms number of milliseconds to wait
+	 * @return 0, or the number of milliseconds left if interrupted by a signal
 	 */
 	__attribute__((no_instrument_function))
-	static void sleep(uint ms);
+	static int sleep(uint ms);
 
 	static void spin_sleep(uint us);
 

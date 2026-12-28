@@ -7,6 +7,7 @@
 #include "SlabAllocator.h"
 #include "RawMemory.h"
 #include "../../processes/scheduler.h"
+#include "../fb.h"
 
 #define ENSURE_VALIDITY 0
 

@@ -419,7 +419,7 @@ void FB::refresh_loop()
 	while (true)
 	{
 		show_cursor = tick <= fps;
-		PIT::sleep(frame_duration);
+		PIT::sleep(frame_duration - CLOCK_TICK_MS); // Sleeping lasts up to one tick longer
 
 		// Consume the request before flushing: everything written before it was made is then part of this flush
 		const bool ready_requested = ready_signal_requested;

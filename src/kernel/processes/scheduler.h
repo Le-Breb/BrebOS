@@ -3,7 +3,6 @@
 
 #include "process.h"
 #include "../core/interrupts.h"
-#include "../utils/min_heap.h"
 #include "../utils/queue.h"
 
 // Maximum concurrent processes. Limit defined by size of pid_pool
@@ -18,26 +17,9 @@ private:
 	// Thus, 32 = sizeof(uint) PIDs are available, allowing up to 32 processes to run concurrently
 	static uint pid_pool;
 
-	// Represents a sleeping process. Comparison is done using  end tick in order to sort them in a min heap,
-	// so that we only need to check the first process in the heap to know if there are processes to wake up
-	struct asleep_process
-	{
-		Process* process;
-		uint end_tick;
-		bool operator<(const asleep_process& other) const
-		{
-			return end_tick < other.end_tick;
-		}
-		bool operator>(const asleep_process& other) const
-		{
-			return end_tick > other.end_tick;
-		}
-	};
-
 	static pid_t running_process;
 	static queue<pid_t, MAX_PROCESSES>* ready_queue;
 	static Process* processes[MAX_PROCESSES];
-	static MinHeap<asleep_process>* sleeping_processes;
 	static list<Process*>* exec_processes_to_free;
 
 	/**
@@ -48,7 +30,8 @@ private:
 
 	static void release_pid(pid_t pid);
 
-	static void check_for_processes_to_wake_up();
+	/** Wakes up processes whose wait has reached its deadline, see WaitQueue::wait */
+	static void wake_up_timed_out_processes();
 
 	static void* stack_switch_stack_top;
 
@@ -138,8 +121,6 @@ public:
 	static void stop_kernel_init_process();
 
 	static int waitpid(Process* p, pid_t target, int* wstatus, bool no_hang);
-
-	static void set_process_asleep(Process* p, uint duration);
 
 	/** Lets a process sleeping in a WaitQueue be scheduled again. Can be called from an interrupt handler */
 	static void wake_up(Process* p);

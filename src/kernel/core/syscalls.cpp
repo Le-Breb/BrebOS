@@ -20,6 +20,8 @@
 #include "abi-bits/fcntl.h"
 #include "abi-bits/wait.h"
 
+#define MAX_SLEEP_MS 0x7FFFFFFF // ~25 days
+
 Syscall::SyscallResult Syscall::get_pid(Process* p)
 {
     p->cpu_state.eax = p->get_pid(); // Return PID
@@ -271,7 +273,7 @@ Syscall::SyscallResult Syscall::feh(Process* p)
 
     // Display image and set process asleep
     FB::draw_rgb(rgb, x, y);
-    Scheduler::set_process_asleep(p, 4000); // Arbitrary sleep duration
+    PIT::sleep(4000);
 
     return SyscallResult::Schedule;
 }
@@ -567,16 +569,17 @@ Syscall::SyscallResult Syscall::execve(Process* p)
 
 Syscall::SyscallResult Syscall::sleep(Process* p)
 {
-    if (const long ns = *(long*)p->cpu_state.ecx)
-    {
-        printf_warn("%s called 'sleep' with nano seconds, only seconds are supported for now", p->get_name());
-        if (p->kill(SIGQUIT) < 0)
-            irrecoverable_error("couldn't send SIGQUIT to process %d (%s)", p->get_pid(), p->get_name());
-        return SyscallResult::ReturnToUser;
-    }
+    // Duration, replaced with the time left upon return
+    auto* seconds = (time_t*)p->cpu_state.ebx;
+    auto* nanoseconds = (long*)p->cpu_state.ecx;
 
-    const time_t s = *(time_t*)p->cpu_state.ebx;
-    PIT::sleep(s * 1000);
+    // Round up: sleeping less than requested is not allowed
+    const uint64_t duration_ms = (uint64_t)*seconds * 1000 + (*nanoseconds + 999999) / 1000000;
+    const uint left_ms = PIT::sleep((uint)min(duration_ms, (uint64_t)MAX_SLEEP_MS));
+
+    *seconds = left_ms / 1000;
+    *nanoseconds = left_ms % 1000 * 1000000;
+    p->cpu_state.eax = left_ms ? -EINTR : 0;
 
     return SyscallResult::ReturnToUser;
 }

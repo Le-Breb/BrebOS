@@ -14,7 +14,6 @@ uint Scheduler::pid_pool = 0;
 pid_t Scheduler::running_process = MAX_PROCESSES;
 queue<pid_t, MAX_PROCESSES>* Scheduler::ready_queue{};
 Process* Scheduler::processes[MAX_PROCESSES] {};
-MinHeap<Scheduler::asleep_process>* Scheduler::sleeping_processes{};
 list<Process*>* Scheduler::exec_processes_to_free{};
 void* Scheduler::stack_switch_stack_top = nullptr;
 void* Scheduler::idle_stack_top = nullptr;
@@ -76,8 +75,6 @@ Process* Scheduler::get_next_process()
         }
         else if (proc->is_terminated())
             relinquish_first_ready_process();
-        else if (proc->is_sleeping())
-            ready_queue->dequeue();
         else
         {
             if (proc->exec_running())
@@ -267,14 +264,14 @@ void Scheduler::schedule()
 {
     if (!io_sleeper) // Freeing processes requires the kernel section
         delete_exec_processes();
-    // Wake up processes that have been sleeping enough
-    check_for_processes_to_wake_up();
+
+    wake_up_timed_out_processes();
 
     Process* p = get_next_process();
 
     if (p == nullptr)
     {
-        if (sleeping_processes->empty() && ready_queue->empty())
+        if (ready_queue->empty())
             System::shutdown();
         else
         {
@@ -383,7 +380,6 @@ void Scheduler::init()
     // Those have to be pointers because they cannot be instantiated at program start since dynamic memory allocation
     // is not available at this moment. However, it is ok to allocate them now.
     ready_queue = new queue<pid_t, MAX_PROCESSES>();
-    sleeping_processes = new MinHeap<asleep_process>(MAX_PROCESSES);
     exec_processes_to_free = new list<Process*>();
 
     set_process_ready(Memory::kernel_process);
@@ -395,7 +391,6 @@ void Scheduler::init()
 void Scheduler::shutdown()
 {
     delete ready_queue;
-    delete sleeping_processes;
     delete exec_processes_to_free;
 }
 
@@ -434,27 +429,12 @@ void Scheduler::release_pid(pid_t pid)
     pid_pool &= ~(1 << pid);
 }
 
-void Scheduler::check_for_processes_to_wake_up()
+void Scheduler::wake_up_timed_out_processes()
 {
-    uint tick = PIT::get_tick();
+    const uint tick = PIT::get_tick();
     for (Process* p : processes)
         if (p && p->asleep && p->wake_up_tick <= tick)
             wake_up(p);
-
-    while (!sleeping_processes->empty())
-    {
-        auto sleeping_process = sleeping_processes->min();
-        if (sleeping_process.end_tick <= tick)
-        {
-            // Add process to ready queue and remove it from sleeping list
-            pid_t pid = sleeping_process.process->pid;
-            ready_queue->enqueue(pid);
-            processes[pid]->flags &= ~P_SLEEPING; // Clear flag
-            sleeping_processes->delete_min();
-        }
-        else
-            break;
-    }
 }
 
 Process* Scheduler::load_process(const char* path, pid_t pid, pid_t ppid, int argc, const char** argv, const char** envp)
@@ -653,24 +633,6 @@ void Scheduler::wake_up(Process* p)
     p->asleep = false;
 }
 
-void Scheduler::set_process_asleep(Process* p, uint duration)
-{
-    // Flagging the process and registering it in the sleeping heap must happen atomically with respect to the timer.
-    // Were p preempted in between, get_next_process() would see it flagged P_SLEEPING and drop it from the ready
-    // queue while it is not in the heap yet, so nothing would ever wake it up again.
-    const bool was_locked = preemption_lock;
-    preemption_lock = true;
-
-    p->set_flag(P_SLEEPING);
-    uint num_ticks_to_wait = (uint)((float)TICKS_PER_SEC * (float)duration / 1000.f);
-    if (!num_ticks_to_wait)
-        num_ticks_to_wait = 1;
-    uint end_tick = PIT::get_tick() + num_ticks_to_wait;
-    sleeping_processes->insert({p, end_tick});
-
-    preemption_lock = was_locked;
-}
-
 void Scheduler::account_cpu_time()
 {
     const uint64_t now = System::rdtsc();
@@ -689,8 +651,6 @@ const char* Scheduler::get_state_name(const Process& p)
         return "running";
     if (&p == io_sleeper)
         return "disk";
-    if (p.is_sleeping())
-        return "sleep";
     if (p.asleep)
         return "wait";
     if (p.flags & P_WAITING_KERNEL_SECTION)

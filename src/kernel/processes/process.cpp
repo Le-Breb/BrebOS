@@ -226,11 +226,6 @@ bool Process::is_terminated() const
     return flags & P_TERMINATED;
 }
 
-bool Process::is_sleeping() const
-{
-    return flags & P_SLEEPING;
-}
-
 bool Process::is_zombie() const
 {
     return flags & P_ZOMBIE;
