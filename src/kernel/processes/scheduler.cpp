@@ -90,7 +90,7 @@ Process* Scheduler::get_next_process()
             {
                 auto replacement = proc->exec_replacement;
                 replacement->cpu_cycles = proc->cpu_cycles;
-                proc->terminate_with_value(0);
+                proc->set_flag(P_TERMINATED);
                 relinquish_first_ready_process();
                 processes[proc->pid] = replacement;
                 proc = replacement;
