@@ -21,8 +21,6 @@
 #define P_TERMINATED 1
 // Process has been interrupted during a syscall
 #define P_SYSCALL_INTERRUPTED 2
-// Process is waiting for a key press
-#define P_WAITING_KEY 4
 // Process is terminated, but not freed for its parent to get info from it
 #define P_ZOMBIE 16
 // Process is sleeping
@@ -225,9 +223,6 @@ public:
 
 	/** Checks whether the program is terminated */
 	[[nodiscard]] bool is_terminated() const;
-
-	/** Checks whether the program is waiting for a key press */
-	[[nodiscard]] bool is_waiting_key() const;
 
 	[[nodiscard]] bool is_sleeping() const;
 

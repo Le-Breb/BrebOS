@@ -36,7 +36,6 @@ private:
 
 	static pid_t running_process;
 	static queue<pid_t, MAX_PROCESSES>* ready_queue;
-	static queue<pid_t, MAX_PROCESSES>* waiting_queue;
 	static Process* processes[MAX_PROCESSES];
 	static MinHeap<asleep_process>* sleeping_processes;
 	static list<Process*>* exec_processes_to_free;
@@ -130,20 +129,12 @@ public:
 
 	static Process* get_running_process();
 
-	static void wake_up_key_waiting_processes(char key);
-
 	static void set_process_ready(Process* p);
 
 	static void free_process(const Process& p);
 
-	static void set_first_ready_process_asleep_waiting_key_press();
-
 	static void relinquish_first_ready_process();
 
-	/**
-	 * Stop kernel initialization process, leaving only potential user programs
-	 * in the waiting queue
-	 */
 	static void stop_kernel_init_process();
 
 	static int waitpid(Process* p, pid_t target, int* wstatus, bool no_hang);

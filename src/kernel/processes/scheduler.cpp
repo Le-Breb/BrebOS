@@ -13,7 +13,6 @@
 uint Scheduler::pid_pool = 0;
 pid_t Scheduler::running_process = MAX_PROCESSES;
 queue<pid_t, MAX_PROCESSES>* Scheduler::ready_queue{};
-queue<pid_t, MAX_PROCESSES>* Scheduler::waiting_queue{};
 Process* Scheduler::processes[MAX_PROCESSES] {};
 MinHeap<Scheduler::asleep_process>* Scheduler::sleeping_processes{};
 list<Process*>* Scheduler::exec_processes_to_free{};
@@ -77,8 +76,6 @@ Process* Scheduler::get_next_process()
         }
         else if (proc->is_terminated())
             relinquish_first_ready_process();
-        else if (proc->is_waiting_key())
-            set_first_ready_process_asleep_waiting_key_press();
         else if (proc->is_sleeping())
             ready_queue->dequeue();
         else
@@ -143,15 +140,6 @@ void Scheduler::relinquish_first_ready_process()
 
     HostLink::printf(HostLink::Channel::Process, "exit pid=%d status=%d cpu_us=%llu", pid, proc->ret_status,
                          PIT::cycles_to_us(proc->cpu_cycles));
-}
-
-void Scheduler::set_first_ready_process_asleep_waiting_key_press()
-{
-    pid_t pid = running_process = ready_queue->dequeue();
-    waiting_queue->enqueue(pid);
-
-    // Tell the host that the system is idle, waiting for user input, once the display is up to date
-    FB::request_ready_signal();
 }
 
 void Scheduler::resume_process_(Process* p)
@@ -286,7 +274,7 @@ void Scheduler::schedule()
 
     if (p == nullptr)
     {
-        if (waiting_queue->empty() && sleeping_processes->empty() && ready_queue->empty())
+        if (sleeping_processes->empty() && ready_queue->empty())
             System::shutdown();
         else
         {
@@ -395,7 +383,6 @@ void Scheduler::init()
     // Those have to be pointers because they cannot be instantiated at program start since dynamic memory allocation
     // is not available at this moment. However, it is ok to allocate them now.
     ready_queue = new queue<pid_t, MAX_PROCESSES>();
-    waiting_queue = new queue<pid_t, MAX_PROCESSES>();
     sleeping_processes = new MinHeap<asleep_process>(MAX_PROCESSES);
     exec_processes_to_free = new list<Process*>();
 
@@ -408,7 +395,6 @@ void Scheduler::init()
 void Scheduler::shutdown()
 {
     delete ready_queue;
-    delete waiting_queue;
     delete sleeping_processes;
     delete exec_processes_to_free;
 }
@@ -421,19 +407,6 @@ pid_t Scheduler::get_running_process_pid()
 Process* Scheduler::get_running_process()
 {
     return running_process == MAX_PROCESSES ? nullptr : processes[running_process];
-}
-
-void Scheduler::wake_up_key_waiting_processes(char key)
-{
-    while (!waiting_queue->empty())
-    {
-        // Add process to ready queue and remove it from waiting queue
-        pid_t pid = waiting_queue->dequeue();
-        ready_queue->enqueue(pid);
-
-        processes[pid]->cpu_state.eax = (uint)key; // Return key
-        processes[pid]->flags &= ~P_WAITING_KEY; // Clear flag
-    }
 }
 
 void Scheduler::set_process_ready(Process* p)
@@ -716,8 +689,6 @@ const char* Scheduler::get_state_name(const Process& p)
         return "running";
     if (&p == io_sleeper)
         return "disk";
-    if (p.is_waiting_key())
-        return "key";
     if (p.is_sleeping())
         return "sleep";
     if (p.asleep)

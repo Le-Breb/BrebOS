@@ -2,6 +2,13 @@
 #define BREBOS_CIRCULAR_BUFFER_H
 
 #include <kstddef.h>
+#include <type_traits>
+
+[[noreturn]]
+extern __attribute__ ((format (printf, 1, 2))) int irrecoverable_error(const char* format, ...);
+
+extern "C" void* malloc(uint);
+extern "C" void free(void*);
 
 template <typename T>
 class CircularBuffer

@@ -31,7 +31,7 @@ class Syscall
 	 */
 	static SyscallResult terminate_process(Process* p, int ret_val);
 
-	static SyscallResult get_key();
+	static SyscallResult get_key(Process* p);
 
 	static SyscallResult mkdir(cpu_state_t* cpu_state);
 

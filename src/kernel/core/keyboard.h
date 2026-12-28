@@ -1,6 +1,9 @@
 #ifndef INCLUDE_KEYBOARD_H
 #define INCLUDE_KEYBOARD_H
 
+#include "../processes/WaitQueue.h"
+#include "../utils/circular_buffer.h"
+
 #define KBD_DATA_PORT   0x60
 #define KBD_STATUS_PORT 0x64
 
@@ -11,9 +14,19 @@ class Keyboard
 {
 	static char kbd_US[128];
 
+	// Keys pressed but not read yet. Also accessed by the interrupt handler
+	static CircularBuffer<char> keys;
+	static WaitQueue wait_queue; // Processes waiting for a key
+
 	static void handle_char(unsigned char c);
 public:
 	static void interrupt_handler();
+
+	/**
+	 * Takes the oldest key that has not been read yet, sleeping until there is one. Must be called in the kernel section
+	 * @return the key, -EINTR if interrupted by a signal
+	 */
+	static int get_key();
 
 	/**
 	 *  Reads a scan code from the keyboard

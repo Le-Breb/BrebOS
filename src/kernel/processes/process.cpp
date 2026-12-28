@@ -226,11 +226,6 @@ bool Process::is_terminated() const
     return flags & P_TERMINATED;
 }
 
-bool Process::is_waiting_key() const
-{
-    return flags & P_WAITING_KEY;
-}
-
 bool Process::is_sleeping() const
 {
     return flags & P_SLEEPING;
