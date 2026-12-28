@@ -331,10 +331,9 @@ Hand made bootloader, that:
 
 ## Roadmap 🛣️
 
-Those are things I'm willing to do. Do not mistake it with things *I will* do.
+The main goal is **self-hosting**: running gcc inside BrebOS, then compiling the kernel inside BrebOS and booting the result.
+A robust TCP stack, multithreading and multi-core are planned too.
 
-- **robust TCP stack**
-- **Multithreading**
-- **Multi core**
+See [roadmap.md](roadmap.md) for the detailed steps. Those are things I'm willing to do. Do not mistake it with things *I will* do.
 
 
