@@ -647,27 +647,6 @@ Syscall::SyscallResult Syscall::wait_pid(Process* p)
         return SyscallResult::ReturnToUser;
     }
 
-    bool return_now;
-    const int wait = Scheduler::register_process_wait(p->get_pid(), waited_for_process, flags & WNOHANG, return_now);
-
-    // Direct return, either error or child already terminated
-    if (return_now)
-    {
-        if (wait > 0)
-        {
-            Process* waited_for_proc = Scheduler::get_process(wait);
-
-            if (int* wstatus = (int*)p->cpu_state.ecx)
-                *wstatus = waited_for_proc->get_ret_status();
-
-            if (waited_for_proc->is_zombie())
-                Scheduler::free_process(*waited_for_proc);
-        }
-        p->cpu_state.eax = wait;
-        return SyscallResult::ReturnToUser;
-    }
-
-    // Wait
-    // p->cpu_state.eax; // Return value is written here by Scheduler
-    return SyscallResult::Schedule;
+    p->cpu_state.eax = Scheduler::waitpid(p, waited_for_process, (int*)p->cpu_state.ecx, flags & WNOHANG);
+    return SyscallResult::ReturnToUser;
 }

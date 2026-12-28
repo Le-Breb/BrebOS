@@ -231,11 +231,6 @@ bool Process::is_waiting_key() const
     return flags & P_WAITING_KEY;
 }
 
-bool Process::is_waiting_program() const
-{
-    return flags & P_WAITING_PROCESS;
-}
-
 bool Process::is_sleeping() const
 {
     return flags & P_SLEEPING;
@@ -464,12 +459,8 @@ void Process::execve_transfer(Process* proc)
     proc->flags = flags & ~P_SYSCALL_INTERRUPTED;
     for (const auto& child : children)
         proc->children.add(child);
-    for (const auto& val : values_to_write)
-        proc->values_to_write.add(val);
     proc->pid = pid;
     exec_replacement = proc;
-    proc->is_waiting_for_any_child_to_terminate = is_waiting_for_any_child_to_terminate;
-    proc->is_waited_by_parent = is_waited_by_parent;
 
     // Transfer file descriptors that are not marked to close-on-exec
     for (int i = 0; i < MAX_FD_PER_PROCESS; i++)

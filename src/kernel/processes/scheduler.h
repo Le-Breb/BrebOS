@@ -40,7 +40,6 @@ private:
 	static Process* processes[MAX_PROCESSES];
 	static MinHeap<asleep_process>* sleeping_processes;
 	static list<Process*>* exec_processes_to_free;
-	static list<Process*>* processes_to_free;
 
 	/**
 	 * Round-robin scheduler
@@ -72,15 +71,11 @@ private:
 
 	static Process* load_process(const char* path, pid_t pid, pid_t ppid, int argc, const char** argv, const char** envp);
 
-	static void wake_up_process_parent(pid_t process_pid);
-
 	static bool signal_handling(Process* p);
 
 	static void reparent_children_to_init(Process& p);
 
 	static void delete_exec_processes();
-
-	static void gc_processes();
 
 	static void resume_process_(Process* p);
 
@@ -141,11 +136,7 @@ public:
 
 	static void free_process(const Process& p);
 
-	static void on_process_terminated(Process& p);
-
 	static void set_first_ready_process_asleep_waiting_key_press();
-
-	static void set_first_ready_process_asleep_waiting_process();
 
 	static void relinquish_first_ready_process();
 
@@ -155,7 +146,7 @@ public:
 	 */
 	static void stop_kernel_init_process();
 
-	static int register_process_wait(pid_t waiting_process, pid_t waited_for_process, bool no_hang, bool& return_now);
+	static int waitpid(Process* p, pid_t target, int* wstatus, bool no_hang);
 
 	static void set_process_asleep(Process* p, uint duration);
 

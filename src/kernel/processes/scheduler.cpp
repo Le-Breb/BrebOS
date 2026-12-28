@@ -17,7 +17,6 @@ queue<pid_t, MAX_PROCESSES>* Scheduler::waiting_queue{};
 Process* Scheduler::processes[MAX_PROCESSES] {};
 MinHeap<Scheduler::asleep_process>* Scheduler::sleeping_processes{};
 list<Process*>* Scheduler::exec_processes_to_free{};
-list<Process*>* Scheduler::processes_to_free{};
 void* Scheduler::stack_switch_stack_top = nullptr;
 void* Scheduler::idle_stack_top = nullptr;
 pid_t Scheduler::init_pid = 0;
@@ -71,7 +70,7 @@ Process* Scheduler::get_next_process()
 
         // Terminating or replacing a process, as well as writing to its memory, require the kernel section
         if (proc->asleep || (io_sleeper && (proc == io_sleeper || proc->is_terminated() || proc->exec_running() ||
-            proc->flags & P_WAITING_KERNEL_SECTION || proc->values_to_write.size())))
+            proc->flags & P_WAITING_KERNEL_SECTION)))
         {
             rotate_ready_queue();
             num_blocked++;
@@ -80,8 +79,6 @@ Process* Scheduler::get_next_process()
             relinquish_first_ready_process();
         else if (proc->is_waiting_key())
             set_first_ready_process_asleep_waiting_key_press();
-        else if (proc->is_waiting_program())
-            set_first_ready_process_asleep_waiting_process();
         else if (proc->is_sleeping())
             ready_queue->dequeue();
         else
@@ -130,30 +127,22 @@ void Scheduler::relinquish_first_ready_process()
     const pid_t pid = running_process = ready_queue->getFirst();
     Process* proc = processes[pid];
 
-    // Do not dequeue to prevent from excluding the exec replacement from the ready queue
-    if (!(proc->flags & P_EXEC))
-        ready_queue->dequeue();
-
-    if (!(proc->flags & P_EXEC))
-        HostLink::printf(HostLink::Channel::Process, "exit pid=%d status=%d cpu_us=%llu", pid, proc->ret_status,
-                         PIT::cycles_to_us(proc->cpu_cycles));
-
     proc->release();
-    if (!(proc->flags & P_EXEC)) // Otherwise children have been given to the exec replacement
-        reparent_children_to_init(*proc);
 
-    // Nobody is waiting for this process to terminate, thus it's a zombie
-    if (!processes[proc->ppid]->is_waiting_for_any_child_to_terminate && !proc->is_waited_by_parent && !(proc->flags & P_EXEC))
-        proc->set_flag(P_ZOMBIE);
-    else // Someone is waiting for this process to end, thus we can actually end it
+    // Do not dequeue to prevent from excluding the exec replacement from the ready queue
+    if ((proc->flags & P_EXEC))
     {
-        on_process_terminated(*proc);
-        // If it has been terminated because of exec, add it to list of exec processes to be freed,
-        // so that it will be freed on next call to schedule, ensuring that current address space is not the one
-        // of the process we are freeing
-        if (proc->flags & P_EXEC)
-            exec_processes_to_free->add(proc);
+        exec_processes_to_free->add(proc);
+        return;
     }
+
+    ready_queue->dequeue();
+    reparent_children_to_init(*proc);
+    proc->set_flag(P_ZOMBIE);
+    processes[proc->ppid]->child_exit.wake_all();
+
+    HostLink::printf(HostLink::Channel::Process, "exit pid=%d status=%d cpu_us=%llu", pid, proc->ret_status,
+                         PIT::cycles_to_us(proc->cpu_cycles));
 }
 
 void Scheduler::set_first_ready_process_asleep_waiting_key_press()
@@ -165,12 +154,6 @@ void Scheduler::set_first_ready_process_asleep_waiting_key_press()
     FB::request_ready_signal();
 }
 
-void Scheduler::set_first_ready_process_asleep_waiting_process()
-{
-    running_process = ready_queue->dequeue();
-    // Nothing else to do, the rest has already been done in register_process_wait
-}
-
 void Scheduler::resume_process_(Process* p)
 {
     // Set TSS esp0 to point to the syscall handler stack (i.e. tell the CPU where is syscall handler stack)
@@ -179,14 +162,6 @@ void Scheduler::resume_process_(Process* p)
 
     // Use process' address space
     Interrupts::change_pdt_asm(PHYS_ADDR(Memory::page_tables, (uint) p->pdt));
-
-    // Write some values in process' address space (likely syscall return values)
-    for (const auto& pair : p->values_to_write)
-        *(int*)pair.address = pair.value;
-
-    // Safe to clear even though we use process address space since this data belongs to the kernel, and thus is in
-    // higher half, which is shared by processes address spaces
-    p->values_to_write.clear();
 
     // Jump
     if (p->flags & P_SYSCALL_INTERRUPTED)
@@ -303,10 +278,7 @@ Memory::page_table_t* Scheduler::get_current_page_tables()
 void Scheduler::schedule()
 {
     if (!io_sleeper) // Freeing processes requires the kernel section
-    {
         delete_exec_processes();
-        gc_processes();
-    }
     // Wake up processes that have been sleeping enough
     check_for_processes_to_wake_up();
 
@@ -426,7 +398,6 @@ void Scheduler::init()
     waiting_queue = new queue<pid_t, MAX_PROCESSES>();
     sleeping_processes = new MinHeap<asleep_process>(MAX_PROCESSES);
     exec_processes_to_free = new list<Process*>();
-    processes_to_free = new list<Process*>();
 
     set_process_ready(Memory::kernel_process);
     last_reschedule = System::rdtsc();
@@ -440,7 +411,6 @@ void Scheduler::shutdown()
     delete waiting_queue;
     delete sleeping_processes;
     delete exec_processes_to_free;
-    delete processes_to_free;
 }
 
 pid_t Scheduler::get_running_process_pid()
@@ -559,24 +529,6 @@ void Scheduler::create_kernel_init_process(void* process_host_mem, const uint lo
     *kernel_process = k;
 }
 
-void Scheduler::wake_up_process_parent(pid_t process_pid)
-{
-    pid_t curr_pid = get_running_process_pid();
-    pid_t ppid = processes[process_pid]->ppid;
-    auto waiting_process = processes[ppid];
-
-    // Resume process, unless it's the current process, in which case it is already in the ready queue
-    if (ppid != curr_pid)
-        ready_queue->enqueue(ppid);
-    // waitpid return value.
-    if (auto wstatus_addr = (int*)waiting_process->cpu_state.ecx)
-        waiting_process->values_to_write.add({wstatus_addr, processes[process_pid]->ret_status});
-    // Clear flag
-    waiting_process->flags &= ~P_WAITING_PROCESS;
-    // Set return value
-    waiting_process->cpu_state.eax = process_pid;
-}
-
 bool Scheduler::signal_handling(Process* p)
 {
     // If the kernel section is not free, signals will be handled next time p is resumed
@@ -653,12 +605,13 @@ void Scheduler::reparent_children_to_init(Process& p)
     {
         Process* child = processes[child_id];
         child->ppid = init_pid;
-        child->is_waited_by_parent = false; // Was about the previous parent
         init->children.add(child_id);
         if (child->is_zombie())
             init->kill(SIGCHLD); // Already terminated: init has to reap it
     }
     p.children.clear();
+
+    init->child_exit.wake_all();
 }
 
 void Scheduler::delete_exec_processes()
@@ -667,36 +620,6 @@ void Scheduler::delete_exec_processes()
         delete process;
 
     exec_processes_to_free->clear();
-}
-
-void Scheduler::gc_processes()
-{
-    for (const auto process : *processes_to_free)
-        free_process(*process);
-
-    processes_to_free->clear();
-}
-
-void Scheduler::on_process_terminated(Process& p)
-{
-    if (!(p.flags & P_TERMINATED) && !(p.flags & P_ZOMBIE))
-        irrecoverable_error("Trying to free a process which is not terminated. PID: %d, flags: %d", p.pid, p.flags);
-
-    // Resume all processes that were waiting for this process to terminate, unless the process has terminated
-    // because of an exec. In such case, the resuming of waiting processes is delegated to the termination of the
-    // exec replacement process.
-    pid_t pid = p.pid;
-    if (!p.exec_running())
-    {
-        if (p.is_waited_by_parent || processes[p.ppid]->is_waiting_for_any_child_to_terminate)
-        {
-            wake_up_process_parent(pid);
-            p.is_waited_by_parent = processes[p.ppid]->is_waiting_for_any_child_to_terminate = false;
-            processes_to_free->add(&p);
-        }
-    }
-
-    // Do NOT free process here, it will be done in wait
 }
 
 void Scheduler::stop_kernel_init_process()
@@ -720,64 +643,35 @@ void Scheduler::stop_kernel_init_process()
     TRIGGER_TIMER_INTERRUPT
 }
 
-int Scheduler::register_process_wait(pid_t waiting_process, pid_t waited_for_process, bool no_hang, bool& return_now)
+int Scheduler::waitpid(Process* p, pid_t target, int* wstatus, bool no_hang)
 {
-    Process* p = processes[waiting_process];
-
-    // Waiting for any child
-    if (waited_for_process == -1)
-    {
-        // If there is zombie child, free it and return immediately
-        for (const auto& child : p->children)
-        {
-            if (processes[child] && processes[child]->flags & P_ZOMBIE)
-            {
-                return_now = true;
-                return processes[child]->pid; // Return the PID of the zombie child
-            }
-        }
-
-        if (p->children.size() > 0)
-        {
-            if (no_hang)
-            {
-                return_now = true;
-                return 0;
-            }
-            // Register the wait for any child
-            processes[waiting_process]->is_waiting_for_any_child_to_terminate = true;
-            processes[waiting_process]->set_flag(P_WAITING_PROCESS);
-            return_now = false;
-            return 0;
-        }
-        return_now = true;
-        return -ECHILD; // No child to wait for
-    }
-
-    if (!processes[waiting_process]->children.contains(waited_for_process))
-    {
-        return_now = true;
+    if (target == -1 ? !p->children.size() : !p->children.contains(target))
         return -ECHILD;
-    }
 
-    // Waiting for a zombie, ie a process waiting for someone to wait for it -> free it and return immediately
-    if (processes[waited_for_process]->flags & P_ZOMBIE)
-    {
-        return_now = true;
-        return waited_for_process;
-    }
+    Process* zombie = nullptr;
+    auto find_zombie = [&] {
+        for (const auto& pid : p->children)
+            if ((target == -1 || pid == target) && processes[pid]->is_zombie())
+            {
+                zombie = processes[pid];
+                return true;
+            }
+        return false;
+    };
 
     if (no_hang)
     {
-        return_now = true;
-        return 0;
+        if (!find_zombie())
+            return 0;
     }
+    else if (const int err = p->child_exit.wait(find_zombie))
+        return err;
 
-    // Register the wait
-    processes[waited_for_process]->is_waited_by_parent = true;
-    return_now = false;
-    processes[waiting_process]->set_flag(P_WAITING_PROCESS);
-    return 0;
+    const pid_t pid = zombie->get_pid();
+    if (wstatus)
+        *wstatus = zombie->get_ret_status();
+    free_process(*zombie);
+    return pid;
 }
 
 void Scheduler::wake_up(Process* p)
@@ -824,8 +718,6 @@ const char* Scheduler::get_state_name(const Process& p)
         return "disk";
     if (p.is_waiting_key())
         return "key";
-    if (p.is_waiting_program())
-        return "child";
     if (p.is_sleeping())
         return "sleep";
     if (p.asleep)

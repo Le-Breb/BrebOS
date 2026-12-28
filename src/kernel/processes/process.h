@@ -23,8 +23,6 @@
 #define P_SYSCALL_INTERRUPTED 2
 // Process is waiting for a key press
 #define P_WAITING_KEY 4
-// Process is waiting for another process to terminate
-#define P_WAITING_PROCESS 8
 // Process is terminated, but not freed for its parent to get info from it
 #define P_ZOMBIE 16
 // Process is sleeping
@@ -68,12 +66,6 @@ class Process
 {
 	friend class Scheduler; // Scheduler managers processes, it needs complete access to do its stuff
 	friend class ELFLoader; // ELFLoader creates processes, it acts like the constructor, it initializes most fields
-
-	struct address_val_pair
-	{
-		void* address;
-		int value;
-	};
 
 	struct file_descriptor
 	{
@@ -156,10 +148,8 @@ public:
 	stack_state_t stack_state{}; // Execution context
 	stack_state_t k_stack_state{}; // Syscall handler execution context
 
-	bool is_waiting_for_any_child_to_terminate = false; // Tells whether the process is waiting for any child to terminate
-	bool is_waited_by_parent = false; // Tells whether the parent specifically waited for this process to terminate
+	WaitQueue child_exit;
 	list<pid_t> children{};
-	list<address_val_pair> values_to_write{}; // list of values that need to be written in process address space
 
 	void* tls_base = nullptr;
 
@@ -167,7 +157,6 @@ public:
 	// Process page tables. Process can use all virtual addresses below the kernel virtual location at pde 768
 	Memory::page_table_t* page_tables;
 	Memory::pdt_t* pdt; // process page directory table
-
 
 private:
 	/** Frees a terminated process */
@@ -239,9 +228,6 @@ public:
 
 	/** Checks whether the program is waiting for a key press */
 	[[nodiscard]] bool is_waiting_key() const;
-
-	/** Checks whether the program is waiting for another program to terminate */
-	[[nodiscard]] bool is_waiting_program() const;
 
 	[[nodiscard]] bool is_sleeping() const;
 
