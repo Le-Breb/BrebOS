@@ -30,8 +30,6 @@ extern "C" bool fpu_init_asm_();
 //Todo: run 42sh in interactive mode (so that $PWD is preserved across commands)
 // Todo: Some TERM or CORE signals should be catchable by processes. For example, SIGTERM simply asks processes
 // to shut down, and OS terminates them only after a while if the process does not do it by itself
-// Todo: make signals be able to interrupt sleep
-// Todo: refactor scheduler
 // Todo: more robust TCP stack
 // Todo: HTTP: support chunk delimiters (length line, trailing \r\n) spanning across TCP packets
 // Todo: process received network packets outside of the E1000 interrupt handler: they allocate memory, which panics if the interrupted code was in the slab allocator
