@@ -91,7 +91,7 @@ Process::~Process()
 Process::Process(const string& bin_path, uint lowest_free_pe, Memory::page_table_t* page_tables,
                  Memory::pdt_t* pdt, stack_state_t* stack_state, uint priority, pid_t pid, pid_t ppid, Elf32_Addr k_stack_top) :
     quantum(0), priority(priority),
-    pid(pid), ppid(ppid), k_stack_top(k_stack_top), flags(P_READY),
+    pid(pid), ppid(ppid), k_stack_top(k_stack_top), flags(P_NONE),
     lowest_free_pe(lowest_free_pe),
     bin_path(bin_path),
     page_tables(page_tables),
@@ -684,7 +684,32 @@ int Process::kill(int signal)
     const auto signo = signal - 1;
     pending_signals.__sig[signo / (8  * sizeof(unsigned long))] |= 1UL << (signo % (8 * sizeof(unsigned long)));
 
+    if (has_deliverable_signal())
+        Scheduler::wake_up(this); // WaitQueue::wait will return -EINTR
+
     return 0;
+}
+
+bool Process::has_deliverable_signal()
+{
+    const sigset_t& blocked = signals_contexts.peek()->blocked_mask;
+    constexpr int bits = 8 * sizeof(unsigned long);
+
+    for (int signal = 1; signal <= HIGHEST_SIGNAL; signal++)
+    {
+        const int group = (signal - 1) / bits;
+        const unsigned long mask = 1UL << ((signal - 1) % bits);
+
+        if (!(pending_signals.__sig[group] & ~blocked.__sig[group] & mask))
+            continue; // Not pending, or blocked
+        if (signal_action[signal] == SIG_IGN)
+            continue;
+        if (signal_action[signal] == SIG_DFL && signal_default_action[signal] == SIGDISP_IGN)
+            continue;
+        return true;
+    }
+
+    return false;
 }
 
 __sighandler Process::register_signal_handler(int signal, __sighandler handler)

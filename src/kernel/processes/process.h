@@ -13,9 +13,10 @@
 #include "stdarg.h"
 #include "../utils/Stack.h"
 #include "../utils/string.h"
+#include "WaitQueue.h"
 
-// Process is ready to be executed
-#define P_READY 0
+// No flag set
+#define P_NONE 0
 // Process is terminated but not freed
 #define P_TERMINATED 1
 // Process has been interrupted during a syscall
@@ -107,7 +108,7 @@ class Process
 	pid_t ppid; // Parent PID
 
 	uint k_stack_top; // Top of syscall handlers' stack
-	uint flags; // Process state
+	uint flags; // Combination of P_* flags
 
 	int ret_status{};
 
@@ -116,6 +117,11 @@ class Process
 	Process* exec_replacement = nullptr; // Process which will replace this program after a call to execve
 
 public:
+	// Sleeping in a WaitQueue: must not be scheduled until woken up.
+	// Not part of flags: interrupt handlers write it, which could be lost if it occurred in the middle of a flags update
+	volatile bool asleep = false;
+	uint wake_up_tick = WaitQueue::NO_DEADLINE; // Tick at which to stop being asleep anyway
+
 	Memory::MemTree memtree{}; // Memory tree. MUST be early in fields list to be initialized before any other fields that needs dynamic memory
 
 	file_descriptor* file_descriptors[MAX_FD_PER_PROCESS]{};
@@ -318,11 +324,15 @@ public:
 	int proc_to_sys_fd(int fd) const;
 
 	/**
-	 * Marks a signal as pending
+	 * Marks a signal as pending, and wakes the process up if it has to handle it
 	 * @param signal signal number. 0 does nothing
 	 * @return 0 on success, -EINVAL if the signal is invalid or not supported
 	 */
 	int kill(int signal);
+
+	/** @return whether a signal is pending, and neither blocked nor ignored. It is left pending */
+	[[nodiscard]]
+	bool has_deliverable_signal();
 
 	/**
 	 * Sets the action of a signal

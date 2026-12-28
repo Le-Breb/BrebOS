@@ -55,7 +55,8 @@ Process* Scheduler::get_next_process()
         return p;
     }
 
-    // Number of processes in a row, at the end of the queue, that can't run until io_sleeper leaves the kernel section
+    // Number of processes in a row, at the end of the queue, that can't run: either asleep, or blocked until io_sleeper
+    // leaves the kernel section
     size_t num_blocked = 0;
 
     // Find next process to execute
@@ -70,8 +71,8 @@ Process* Scheduler::get_next_process()
         Process* proc = processes[pid];
 
         // Terminating or replacing a process, as well as writing to its memory, require the kernel section
-        if (io_sleeper && (proc == io_sleeper || proc->is_terminated() || proc->exec_running() ||
-            proc->flags & P_WAITING_KERNEL_SECTION || proc->values_to_write.size()))
+        if (proc->asleep || (io_sleeper && (proc == io_sleeper || proc->is_terminated() || proc->exec_running() ||
+            proc->flags & P_WAITING_KERNEL_SECTION || proc->values_to_write.size())))
         {
             rotate_ready_queue();
             num_blocked++;
@@ -234,10 +235,7 @@ resume_user_process(Process* p)
 
     // Enable preemptive scheduling if it wasn't
     // This MUST be done after calling signal_handling, as it is non-reentrant.
-    // If it is done before the call, then preemption could occur during the call.
-    // Schedule would then be called, and may try to resume p.
-    // resume_syscall_handler would then be called, and signal_handling would be then called again.
-    // This is very problematic as the function itself is non-reentrant, but also as it uses malloc under the hood,
+    // If it is done before the call, then preemption could occur during the call, while it uses malloc under the hood,
     // which is also non-reentrant.
     PIC::enable_preemptive_scheduling();
     Interrupts::resume_user_process_asm(&p->cpu_state, &p->stack_state);
@@ -245,9 +243,8 @@ resume_user_process(Process* p)
 
 void Scheduler::resume_syscall_handler(Process* p)
 {
-    if (signal_handling(p))
-        Interrupts::resume_user_process_asm(&p->cpu_state, &p->stack_state);
-
+    // Signals are only handled when returning to userland: jumping to a signal handler from here would abandon the kernel
+    // stack, along with everything the syscall has to clean up
     Interrupts::resume_syscall_handler_asm(&p->k_cpu_state, &p->k_stack_state);
 }
 
@@ -544,6 +541,10 @@ void Scheduler::release_pid(pid_t pid)
 void Scheduler::check_for_processes_to_wake_up()
 {
     uint tick = PIT::get_tick();
+    for (Process* p : processes)
+        if (p && p->asleep && p->wake_up_tick <= tick)
+            wake_up(p);
+
     while (!sleeping_processes->empty())
     {
         auto sleeping_process = sleeping_processes->min();
@@ -826,6 +827,12 @@ int Scheduler::register_process_wait(pid_t waiting_process, pid_t waited_for_pro
     return 0;
 }
 
+void Scheduler::wake_up(Process* p)
+{
+    // Sleeping processes stay in the ready queue, get_next_process skips them
+    p->asleep = false;
+}
+
 void Scheduler::set_process_asleep(Process* p, uint duration)
 {
     // Flagging the process and registering it in the sleeping heap must happen atomically with respect to the timer.
@@ -870,6 +877,8 @@ const char* Scheduler::get_state_name(const Process& p)
         return "pipe";
     if (p.is_sleeping())
         return "sleep";
+    if (p.asleep)
+        return "wait";
     if (p.flags & P_WAITING_KERNEL_SECTION)
         return "lock";
     return "ready";

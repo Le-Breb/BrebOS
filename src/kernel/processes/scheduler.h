@@ -170,6 +170,9 @@ public:
 
 	static void set_process_asleep(Process* p, uint duration);
 
+	/** Lets a process sleeping in a WaitQueue be scheduled again. Can be called from an interrupt handler */
+	static void wake_up(Process* p);
+
 	/**
 	 * Starts a kernel process
 	 * @param eip address of the function to call
