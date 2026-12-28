@@ -34,8 +34,12 @@ public:
 
     size_t write(T* buf, size_t n);
 
+    /** @return number of elements that can be written */
     [[nodiscard]]
-    bool full() const;
+    size_t get_free_space() const;
+
+    [[nodiscard]]
+    bool empty() const;
 };
 
 #include "circular_buffer.hxx"

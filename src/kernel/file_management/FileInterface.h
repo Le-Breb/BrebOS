@@ -4,6 +4,7 @@
 #include "kstddef.h"
 #include "../utils/shared_pointer.h"
 #include "../core/memory/memory.h"
+#include "../processes/WaitQueue.h"
 #include "../utils/circular_buffer.h"
 
 #define SEEK_SET 0
@@ -40,13 +41,6 @@ public:
     virtual off_t lseek(off_t offset, int whence) = 0;
     virtual int write(void* buf, uint count) = 0;
     virtual int fstat(struct stat* statbuf) = 0;
-
-    // When read returns 0, should we wait for new data ?
-    [[nodiscard]] virtual bool should_wait_for_data_on_read() const = 0;
-    // When write returns 0, should we wait for free space ?
-    [[nodiscard]] virtual bool should_wait_for_data_on_write() const = 0;
-    [[nodiscard]] virtual int get_write_fd() const = 0;
-    [[nodiscard]] virtual int get_read_fd() const = 0;
 };
 
 class File : public FileInterface
@@ -57,10 +51,6 @@ public:
     off_t lseek(off_t offset, int whence) override;
     int write(void* buf, uint count) override;
     int fstat(struct stat* statbuf) override;
-    [[nodiscard]] bool should_wait_for_data_on_read() const override;
-    [[nodiscard]] bool should_wait_for_data_on_write() const override;
-    [[nodiscard]] int get_write_fd() const override;
-    [[nodiscard]] int get_read_fd() const override;
 
     SharedPointer<Inode> inode;
 };
@@ -79,10 +69,6 @@ public:
     off_t lseek(off_t offset, int whence) override;
     int write(void* buf, uint count) override;
     int fstat(struct stat* statbuf) override;
-    [[nodiscard]] bool should_wait_for_data_on_read() const override;
-    [[nodiscard]] bool should_wait_for_data_on_write() const override;
-    [[nodiscard]] int get_write_fd() const override;
-    [[nodiscard]] int get_read_fd() const override;
 };
 
 class Pipe : public FileInterface
@@ -92,8 +78,18 @@ class Pipe : public FileInterface
 
     enum End {Read, Write};
 
-    SharedPointer<CircularBuffer<char>> buf = nullptr;
-    Pipe* other_end = nullptr;
+    // Common to both ends
+    struct Shared
+    {
+        CircularBuffer<char> buffer;
+        WaitQueue readers; // Waiting for data, or for the write end to be closed
+        WaitQueue writers; // Waiting for free space, or for the read end to be closed
+
+        Shared();
+    };
+
+    SharedPointer<Shared> shared = nullptr;
+    Pipe* other_end = nullptr; // nullptr once closed
     End end;
 
     Pipe(int rfd, int wrd, int flags, End end);
@@ -103,10 +99,6 @@ public:
     off_t lseek(off_t offset, int whence) override;
     int write(void* buf, uint count) override;
     int fstat(struct stat* statbuf) override;
-    [[nodiscard]] bool should_wait_for_data_on_read() const override;
-    [[nodiscard]] bool should_wait_for_data_on_write() const override;
-    [[nodiscard]] int get_write_fd() const override;
-    [[nodiscard]] int get_read_fd() const override;
 
     ~Pipe() override;
 

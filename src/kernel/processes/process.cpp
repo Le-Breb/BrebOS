@@ -236,11 +236,6 @@ bool Process::is_waiting_program() const
     return flags & P_WAITING_PROCESS;
 }
 
-bool Process::is_waiting_rw() const
-{
-    return flags & P_WAITING_RW;
-}
-
 bool Process::is_sleeping() const
 {
     return flags & P_SLEEPING;

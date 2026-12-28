@@ -4,6 +4,7 @@
 #include "FS.h"
 #include "../utils/comparison.h"
 #include <errno.h>
+#include <linux/limits.h>
 #include "../core/fb.h"
 #include <fcntl.h>
 #include "../core/memory/memory.h"
@@ -157,26 +158,6 @@ int File::fstat(struct stat* statbuf)
     return 0;
 }
 
-bool File::should_wait_for_data_on_read() const
-{
-    return false;
-}
-
-bool File::should_wait_for_data_on_write() const
-{
-    return false;
-}
-
-int File::get_write_fd() const
-{
-    return -1;
-}
-
-int File::get_read_fd() const
-{
-    return -1;
-}
-
 TTY::TTY(int fd, int flags, Target target) : FileInterface(fd, flags, 0, FileType::TTY), target(target)
 {
 }
@@ -221,33 +202,16 @@ int TTY::fstat([[maybe_unused]] struct stat* statbuf)
     return 0;
 }
 
-bool TTY::should_wait_for_data_on_read() const
+Pipe::Shared::Shared() :
+    buffer(BUF_SIZE, (CircularBuffer<char>::mem_allocator)([](uint size){return Memory::calloca(1, size, true);}))
 {
-    return false; // Not handled for now
-}
-
-bool TTY::should_wait_for_data_on_write() const
-{
-    return false;
-}
-
-int TTY::get_write_fd() const
-{
-    return -1;
-}
-
-int TTY::get_read_fd() const
-{
-    return -1;
 }
 
 Pipe::Pipe(int rfd, int wrd, int flags, End end) : FileInterface(end == End::Read ? rfd : wrd, flags, 0, FileType::Pipe),
                                                    end(end)
 {
     if (end == Write)
-    {
-        buf = SharedPointer<CircularBuffer<char>>(new CircularBuffer<char>(BUF_SIZE, (CircularBuffer<char>::mem_allocator)([](uint size){return Memory::calloca(1, size, true);})));
-    }
+        shared = SharedPointer<Shared>(new Shared());
 }
 
 void Pipe::register_other_end(Pipe* other)
@@ -257,20 +221,28 @@ void Pipe::register_other_end(Pipe* other)
 
     other_end = other;
     if (end == Read)
-        buf = other->buf;
+        shared = other->shared;
 }
 
 int Pipe::read(void* buf, uint count)
 {
     if (end != Read)
         return -EINVAL; // Unsuitable for reading
+    if (!count)
+        return 0;
 
-    const CircularBuffer<char>::section* sections = this->buf->read(count);
+    if (const int err = shared->readers.wait([&] { return !shared->buffer.empty() || !other_end; }))
+        return err;
+
+    const CircularBuffer<char>::section* sections = shared->buffer.read(count);
     memcpy(buf, sections[0].beg, sections[0].size);
     memcpy((char*)buf + sections[0].size, sections[1].beg, sections[1].size);
 
-    size_t read = sections[0].size + sections[1].size;
+    const size_t read = sections[0].size + sections[1].size;
     delete sections;
+
+    if (read)
+        shared->writers.wake_all();
 
     return (int)read;
 }
@@ -282,12 +254,29 @@ off_t Pipe::lseek([[maybe_unused]] off_t offset, [[maybe_unused]] int whence)
 
 int Pipe::write(void* buf, uint count)
 {
-    if (end == Read)
+    if (end != Write)
         return -EINVAL; // Unsuitable for writing
-    if (other_end == nullptr)
-        return -EPIPE; // Read end is closed
 
-    return (int)this->buf->write((char*)buf, count);
+    // POSIX: writes of up to PIPE_BUF bytes must not be interleaved with others, so wait until they fit at once
+    const size_t min_space = count <= PIPE_BUF ? count : 1;
+
+    uint written = 0;
+    while (written < count)
+    {
+        const int err = shared->writers.wait([&]
+        {
+            return shared->buffer.get_free_space() >= min_space || !other_end;
+        });
+        if (err)
+            return written ? (int)written : err;
+        if (!other_end) // Read end is closed
+            return written ? (int)written : -EPIPE;
+
+        written += shared->buffer.write((char*)buf + written, count - written);
+        shared->readers.wake_all();
+    }
+
+    return (int)written;
 }
 
 int Pipe::fstat(struct stat* statbuf)
@@ -309,33 +298,15 @@ int Pipe::fstat(struct stat* statbuf)
     return 0;
 }
 
-bool Pipe::should_wait_for_data_on_read() const
-{
-    if (end == Write)
-        irrecoverable_error("%s: shouldn't be called on pipe write end", __FUNCTION__);
-    return other_end;
-}
-
-bool Pipe::should_wait_for_data_on_write() const
-{
-    return buf->full();
-}
-
-int Pipe::get_write_fd() const
-{
-    return end == Write ? fd : (other_end ? other_end->fd : -1);
-}
-
-int Pipe::get_read_fd() const
-{
-    return end == Read ? fd : (other_end ? other_end->fd : -1);
-}
-
 Pipe::~Pipe()
 {
     // Register our destruction in other end of the pipe
     if (other_end != nullptr)
+    {
         other_end->other_end = nullptr;
+        shared->readers.wake_all();
+        shared->writers.wake_all();
+    }
 }
 
 void Pipe::create_pipe(int rfd, int wrd, int flags, Pipe* pipes[])

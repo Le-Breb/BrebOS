@@ -16,7 +16,6 @@ queue<pid_t, MAX_PROCESSES>* Scheduler::ready_queue{};
 queue<pid_t, MAX_PROCESSES>* Scheduler::waiting_queue{};
 Process* Scheduler::processes[MAX_PROCESSES] {};
 MinHeap<Scheduler::asleep_process>* Scheduler::sleeping_processes{};
-list<Scheduler::proc_waiting_for_rw>* Scheduler::processes_waiting_for_rw{};
 list<Process*>* Scheduler::exec_processes_to_free{};
 list<Process*>* Scheduler::processes_to_free{};
 void* Scheduler::stack_switch_stack_top = nullptr;
@@ -85,8 +84,6 @@ Process* Scheduler::get_next_process()
             set_first_ready_process_asleep_waiting_process();
         else if (proc->is_sleeping())
             ready_queue->dequeue();
-        else if (proc->is_waiting_rw())
-            set_first_ready_process_asleep_waiting_rw();
         else
         {
             if (proc->exec_running())
@@ -169,12 +166,6 @@ void Scheduler::set_first_ready_process_asleep_waiting_key_press()
 }
 
 void Scheduler::set_first_ready_process_asleep_waiting_process()
-{
-    running_process = ready_queue->dequeue();
-    // Nothing else to do, the rest has already been done in register_process_wait
-}
-
-void Scheduler::set_first_ready_process_asleep_waiting_rw()
 {
     running_process = ready_queue->dequeue();
     // Nothing else to do, the rest has already been done in register_process_wait
@@ -291,42 +282,6 @@ void Scheduler::io_sleep(const volatile uint8_t& done, uint timeout_ms)
 bool Scheduler::is_io_sleep_over()
 {
     return io_sleeper && (*io_done || PIT::get_tick() >= io_deadline);
-}
-
-void Scheduler::do_rw_wait(pid_t process_pid, int fd)
-{
-    processes_waiting_for_rw->add({process_pid, fd});
-    processes[process_pid]->set_flag(P_WAITING_RW);
-
-    critical_section_preempt_exit = true;
-    TRIGGER_TIMER_INTERRUPT
-
-    // We are back in the syscall, but reschedule released the lock
-    enter_kernel_section();
-}
-
-void Scheduler::wake_up_rw_waiting_processes(int waited_fd, int waiting_fd)
-{
-    if (waited_fd == -1 || waiting_fd == -1)
-        irrecoverable_error("%s: write fd or read fd is -1", __FUNCTION__);
-
-    list<proc_waiting_for_rw> to_be_resumed{};
-    for (auto& pwfr : *processes_waiting_for_rw)
-    {
-        if (pwfr.fd != waited_fd)
-            continue;
-
-        to_be_resumed.add(pwfr);
-    }
-
-    // A second loop is required to remove entries so that we do not modify the list as we walk through it
-    for (const auto tbr : to_be_resumed)
-    {
-        processes_waiting_for_rw->remove(tbr);
-        Process* proc = processes[tbr.pid];
-        proc->flags &= ~P_WAITING_RW;
-        ready_queue->enqueue(proc->pid);
-    }
 }
 
 void Scheduler::resume_process(Process* p)
@@ -470,7 +425,6 @@ void Scheduler::init()
     ready_queue = new queue<pid_t, MAX_PROCESSES>();
     waiting_queue = new queue<pid_t, MAX_PROCESSES>();
     sleeping_processes = new MinHeap<asleep_process>(MAX_PROCESSES);
-    processes_waiting_for_rw  = new list<proc_waiting_for_rw>();
     exec_processes_to_free = new list<Process*>();
     processes_to_free = new list<Process*>();
 
@@ -485,7 +439,6 @@ void Scheduler::shutdown()
     delete ready_queue;
     delete waiting_queue;
     delete sleeping_processes;
-    delete processes_waiting_for_rw;
     delete exec_processes_to_free;
     delete processes_to_free;
 }
@@ -873,8 +826,6 @@ const char* Scheduler::get_state_name(const Process& p)
         return "key";
     if (p.is_waiting_program())
         return "child";
-    if (p.is_waiting_rw())
-        return "pipe";
     if (p.is_sleeping())
         return "sleep";
     if (p.asleep)

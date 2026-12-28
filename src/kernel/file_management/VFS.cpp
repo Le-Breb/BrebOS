@@ -434,78 +434,40 @@ void* VFS::load_file(Inode* inode, uint64_t offset, uint length)
 
 int VFS::read(int fd, uint length, void* buf)
 {
-	while (true)
-	{
-		int waited_fd;
-		{
-			// Must be released before waiting: if a signal kills us meanwhile, our stack is never unwound and the
-			// reference would leak
-			const auto f = file_descriptors[fd];
-			if (!f)
-				return -EBADF; // fd not open
-			if (!f->is_readable())
-				return -EBADF;
+	const auto f = file_descriptors[fd]; // Keeps the file alive if read sleeps
+	if (!f)
+		return -EBADF; // fd not open
+	if (!f->is_readable())
+		return -EBADF;
 
-			const int status = f->read(buf, length);
-			waited_fd = f->get_write_fd();
-
-			if (length == 0 || status != 0 || !f->should_wait_for_data_on_read())
-			{
-				if (status > 0 && waited_fd != -1)
-					Scheduler::wake_up_rw_waiting_processes(fd, waited_fd);
-				return status;
-			}
-		}
-
-		Scheduler::do_rw_wait(Scheduler::get_running_process_pid(), waited_fd);
-	}
+	return f->read(buf, length);
 }
 
 int VFS::write(int fd, void* buf, uint count)
 {
-	while (true)
-	{
-		int waited_fd;
-		{
-			// Must be released before waiting, see read
-			const auto f = file_descriptors[fd];
-			if (!f)
-				return -EBADF; // fd not open
-			if (!f->is_writable())
-				return -EBADF;
+	const auto f = file_descriptors[fd]; // Keeps the file alive if write sleeps
+	if (!f)
+		return -EBADF; // fd not open
+	if (!f->is_writable())
+		return -EBADF;
 
-			const int status = f->write(buf, count);
-			if (status == -EPIPE)
-				Scheduler::get_running_process()->kill(SIGPIPE);
-			waited_fd = f->get_read_fd();
+	const int status = f->write(buf, count);
+	if (status == -EPIPE)
+		Scheduler::get_running_process()->kill(SIGPIPE);
 
-			if (count == 0 || status != 0 || !f->should_wait_for_data_on_write())
-			{
-				if (status > 0 && waited_fd != -1)
-					Scheduler::wake_up_rw_waiting_processes(fd, waited_fd);
-				return status;
-			}
-		}
-
-		Scheduler::do_rw_wait(Scheduler::get_running_process_pid(), waited_fd);
-	}
+	return status;
 }
 
 int VFS::close(int fd)
 {
-	auto f = file_descriptors[fd];
+	const auto f = file_descriptors[fd];
 	if (f == nullptr)
 		return -EBADF; // File descriptor not found
 
 	if (f->rc == 0)
 	{
-		const int write_fd = f->get_write_fd();
-		const int read_fd = f->get_read_fd();
 		file_descriptors[fd] = nullptr;
 		lowest_free_fd = min(lowest_free_fd, fd);
-		if (write_fd != -1 && read_fd != -1)
-			// Processes wait on the opposite end's fd, i.e. the one being closed
-			Scheduler::wake_up_rw_waiting_processes(fd, fd == write_fd ? read_fd : write_fd);
 	}
 
 	return 0; // Success

@@ -34,18 +34,9 @@ private:
 		}
 	};
 
-	struct proc_waiting_for_rw
-	{
-		pid_t pid;
-		int fd;
-
-		bool operator==(const proc_waiting_for_rw& other) const {return other.pid == pid && fd == other.fd; }
-	};
-
 	static pid_t running_process;
 	static queue<pid_t, MAX_PROCESSES>* ready_queue;
 	static queue<pid_t, MAX_PROCESSES>* waiting_queue;
-	static list<proc_waiting_for_rw>* processes_waiting_for_rw;
 	static Process* processes[MAX_PROCESSES];
 	static MinHeap<asleep_process>* sleeping_processes;
 	static list<Process*>* exec_processes_to_free;
@@ -156,8 +147,6 @@ public:
 
 	static void set_first_ready_process_asleep_waiting_process();
 
-	static void set_first_ready_process_asleep_waiting_rw();
-
 	static void relinquish_first_ready_process();
 
 	/**
@@ -222,10 +211,6 @@ public:
 	/** @return whether a process is in io_sleep and should now be resumed */
 	[[nodiscard]]
 	static bool is_io_sleep_over();
-
-	static void do_rw_wait(pid_t process_pid, int fd);
-
-	static void wake_up_rw_waiting_processes(int waited_fd, int waiting_fd);
 
 	[[noreturn]]
 	static void resume_process(Process* p);
