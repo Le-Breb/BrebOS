@@ -39,21 +39,27 @@ void WaitQueue::finish(Entry& entry)
         entry.prev->next = entry.next;
 }
 
-void WaitQueue::sleep(uint deadline)
+void WaitQueue::sleep(uint deadline, bool io)
 {
     Process* current_process = Scheduler::get_running_process();
     if (!current_process)
         irrecoverable_error("%s: no running process", __PRETTY_FUNCTION__);
 
-    current_process->wake_up_tick = deadline;
+    // The timer must not fire before we give the CPU away ourselves
+    const InterruptsDisabled no_irq;
 
-    // Switch to another process, and leave the kernel section at the same time
+    current_process->wake_up_tick = deadline;
+    if (io)
+        Scheduler::io_sleeper = current_process; // Still owns the kernel section, although preemption gets unlocked
+
+    // Switch to another process, and unlock preemption at the same time
     Scheduler::critical_section_preempt_exit = true;
     TRIGGER_TIMER_INTERRUPT
 
     // Someone woke us up, and the scheduler picked us
     current_process->wake_up_tick = NO_DEADLINE;
-    Scheduler::enter_kernel_section();
+    if (!io) // Otherwise get_next_process locked preemption again before resuming us
+        Scheduler::enter_kernel_section();
 }
 
 void WaitQueue::wake_all() const
@@ -65,13 +71,13 @@ void WaitQueue::wake_all() const
         Scheduler::wake_up(entry->process);
 }
 
-int WaitQueue::get_interruption(uint deadline)
+int WaitQueue::get_interruption(uint deadline, bool io)
 {
     Process* current_process = Scheduler::get_running_process();
     if (!current_process)
         irrecoverable_error("%s: no running process", __PRETTY_FUNCTION__);
 
-    if (current_process->has_deliverable_signal())
+    if (!io && current_process->has_deliverable_signal())
         return -EINTR;
     if (PIT::get_tick() >= deadline)
         return -ETIMEDOUT;

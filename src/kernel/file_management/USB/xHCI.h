@@ -12,6 +12,7 @@
 #include "../../core/memory/MemoryDefines.h"
 #include "../../utils/shared_pointer.h"
 #include "../../utils/Status.h"
+#include "../../processes/WaitQueue.h"
 
 class xHCI : public PCI::Device, public Interrupt_handler
 {
@@ -26,6 +27,7 @@ class xHCI : public PCI::Device, public Interrupt_handler
 
     vector<xhci_transfer_event_trb_t*> transfer_completion_events;
     volatile uint8_t transfer_irq_completed = 0;
+    WaitQueue transfer_waiters; // Process waiting for transfer_irq_completed
 
     SharedPointer<xhci_extended_capability> extended_capabilities_head;
 

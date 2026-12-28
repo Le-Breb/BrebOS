@@ -21,8 +21,6 @@ pid_t Scheduler::init_pid = 0;
 bool Scheduler::preemption_lock = false;
 bool Scheduler::critical_section_preempt_exit = false;
 Process* Scheduler::io_sleeper = nullptr;
-const volatile uint8_t* Scheduler::io_done = nullptr;
-uint Scheduler::io_deadline = 0;
 uint64_t Scheduler::last_reschedule = 0;
 uint64_t Scheduler::idle_cycles = 0;
 
@@ -67,7 +65,7 @@ Process* Scheduler::get_next_process()
         Process* proc = processes[pid];
 
         // Terminating or replacing a process, as well as writing to its memory, require the kernel section
-        if (proc->asleep || (io_sleeper && (proc == io_sleeper || proc->is_terminated() || proc->exec_running() ||
+        if (proc->asleep || (io_sleeper && (proc->is_terminated() || proc->exec_running() ||
             proc->flags & P_WAITING_KERNEL_SECTION)))
         {
             rotate_ready_queue();
@@ -223,25 +221,9 @@ bool Scheduler::can_io_sleep()
     return preemption_lock && get_running_process() && stack_page != ADDR_PAGE((uint)stack_switch_stack_top);
 }
 
-void Scheduler::io_sleep(const volatile uint8_t& done, uint timeout_ms)
-{
-    // The completion interrupt must not fire between the check and the sleep
-    const InterruptsDisabled no_irq;
-
-    if (!done)
-    {
-        io_done = &done;
-        io_deadline = PIT::get_tick() + timeout_ms / CLOCK_TICK_MS + 1;
-        io_sleeper = get_running_process();
-        critical_section_preempt_exit = true;
-        TRIGGER_TIMER_INTERRUPT
-        // get_next_process locked preemption again before resuming us
-    }
-}
-
 bool Scheduler::is_io_sleep_over()
 {
-    return io_sleeper && (*io_done || PIT::get_tick() >= io_deadline);
+    return io_sleeper && !io_sleeper->asleep;
 }
 
 void Scheduler::resume_process(Process* p)

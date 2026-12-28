@@ -396,6 +396,8 @@ void xHCI::process_events()
 
     command_irq_completed |= command_completion_status;
     transfer_irq_completed |= transfer_completion_status;
+    if (transfer_completion_status)
+        transfer_waiters.wake_all();
 }
 
 // Drains the event ring from normal (non-interrupt) context, doing the same acknowledgement fire()
@@ -584,7 +586,12 @@ xhci_transfer_event_trb_t* xHCI::wait_for_transfer_event(uint32_t timeout_ms)
     //  - Only one transfer is in flight at a time, same assumption as send_command_trb()
     wait_depth++;
     if (Scheduler::can_io_sleep())
-        Scheduler::io_sleep(transfer_irq_completed, timeout_ms);
+    {
+        // wait_io allocates memory, and so does fire(): it must not interrupt the allocator
+        const InterruptsDisabled no_irq;
+        // The outcome is checked below, whether it timed out or not
+        (void)transfer_waiters.wait_io([this] { return transfer_irq_completed; }, timeout_ms);
+    }
     else // Typically during kernel initialization
     {
         uint64_t sleep_passed = 0;

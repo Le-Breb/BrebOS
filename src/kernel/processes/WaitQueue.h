@@ -33,16 +33,43 @@ class WaitQueue
 	 * Gives the CPU away until the running process is not asleep anymore, which may already be the case.
 	 * Leaves the kernel section meanwhile, and enters it again before returning.
 	 * @param deadline tick at which to wake up anyway, NO_DEADLINE if none
+	 * @param io keep the kernel section, see wait_io
 	 */
-	static void sleep(uint deadline);
+	static void sleep(uint deadline, bool io);
 
-	/** @return -EINTR if the running process has a signal to handle, -ETIMEDOUT if deadline has passed, 0 otherwise */
+	/**
+	 * @param io ignore signals, see wait_io
+	 * @return -EINTR if the running process has a signal to handle, -ETIMEDOUT if deadline has passed, 0 otherwise
+	 */
 	[[nodiscard]]
-	static int get_interruption(uint deadline);
+	static int get_interruption(uint deadline, bool io);
 
 	/** @return tick at which a wait starting now times out */
 	[[nodiscard]]
 	static uint get_deadline(uint timeout_ms);
+
+	template <typename Condition>
+	int wait(Condition condition, uint timeout_ms, bool io)
+	{
+		const uint deadline = timeout_ms == NO_TIMEOUT ? NO_DEADLINE : get_deadline(timeout_ms);
+		Entry* entry = new Entry{};
+		int err = 0;
+
+		while (true)
+		{
+			// Must come before the check: a wake up occurring in between then cancels the sleep, instead of being lost
+			prepare(*entry);
+			if (condition())
+				break;
+			if ((err = get_interruption(deadline, io)))
+				break;
+			sleep(deadline, io);
+		}
+
+		finish(*entry);
+		delete entry;
+		return err;
+	}
 
 public:
 	static constexpr uint NO_DEADLINE = -1U;
@@ -63,27 +90,17 @@ public:
 	 */
 	template <typename Condition>
 	[[nodiscard]]
-	int wait(Condition condition, uint timeout_ms = NO_TIMEOUT)
-	{
-		const uint deadline = timeout_ms == NO_TIMEOUT ? NO_DEADLINE : get_deadline(timeout_ms);
-		Entry* entry = new Entry{};
-		int err = 0;
+	int wait(Condition condition, uint timeout_ms = NO_TIMEOUT) { return wait(condition, timeout_ms, false); }
 
-		while (true)
-		{
-			// Must come before the check: a wake up occurring in between then cancels the sleep, instead of being lost
-			prepare(*entry);
-			if (condition())
-				break;
-			if ((err = get_interruption(deadline)))
-				break;
-			sleep(deadline);
-		}
-
-		finish(*entry);
-		delete entry;
-		return err;
-	}
+	/**
+	 * Same as wait, for I/O started by the kernel: signals do not interrupt it, and the kernel section is kept while
+	 * sleeping. As syscalls are not concurrency-proof, other processes only run until they need to enter it.
+	 * Scheduler::can_io_sleep tells whether it can be called.
+	 * @return 0 if the condition is met, -ETIMEDOUT upon timeout
+	 */
+	template <typename Condition>
+	[[nodiscard]]
+	int wait_io(Condition condition, uint timeout_ms) { return wait(condition, timeout_ms, true); }
 
 	/** Makes all sleepers check their condition again. Can be called from an interrupt handler */
 	void wake_all() const;

@@ -12,6 +12,8 @@
 
 class Scheduler
 {
+	friend class WaitQueue; // Puts processes asleep
+
 private:
 	// Bitmap of available PID. Ith LSB indicates PID state ; 1 = used, 0 = free.
 	// Thus, 32 = sizeof(uint) PIDs are available, allowing up to 32 processes to run concurrently
@@ -40,8 +42,6 @@ private:
 	// Process sleeping in the kernel section until an I/O completes, nullptr if none. It still owns the section: other
 	// processes can run, but not enter it
 	static Process* io_sleeper;
-	static const volatile uint8_t* io_done; // Set by the interrupt handler io_sleeper waits for
-	static uint io_deadline; // Tick at which io_sleeper is woken up even if its I/O did not complete
 
 	/** Puts the process at the front of the ready queue back at its end */
 	static uint64_t last_reschedule; // TSC value
@@ -157,21 +157,13 @@ public:
 	static bool enter_kernel_section();
 
 	/**
-	 * @return whether the current code can call io_sleep: it must be in the kernel section, and run on the stack of the
-	 * running process (as opposed to the one shared by all processes when they get resumed)
+	 * @return whether the current code can call WaitQueue::wait_io: it must be in the kernel section, and run on the stack
+	 * of the running process (as opposed to the one shared by all processes when they get resumed)
 	 */
 	[[nodiscard]]
 	static bool can_io_sleep();
 
-	/**
-	 * Makes the running process sleep until an I/O completes, without leaving the kernel section: syscalls are not
-	 * concurrency-proof, so other processes only run until they need to enter it.
-	 * @param done set to a non-zero value by an interrupt handler upon completion
-	 * @param timeout_ms maximum sleep duration
-	 */
-	static void io_sleep(const volatile uint8_t& done, uint timeout_ms);
-
-	/** @return whether a process is in io_sleep and should now be resumed */
+	/** @return whether the process sleeping in WaitQueue::wait_io, if any, should now be resumed */
 	[[nodiscard]]
 	static bool is_io_sleep_over();
 
