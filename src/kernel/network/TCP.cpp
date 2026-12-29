@@ -115,11 +115,11 @@ bool TCP::packet_valid(const packet_info_t* packet_info)
     return header_size >= get_header_size() && header_size <= packet_info->size;
 }
 
-uint16_t TCP::handle_packet(const packet_info_t* packet_info, const IPV4::packet_t* ipv4_packet,
-                            const Ethernet::packet_t* ethernet_packet)
+void TCP::handle_packet(const packet_info_t* packet_info, const IPV4::packet_t* ipv4_packet,
+                        const Ethernet::packet_t* ethernet_packet)
 {
     if (!packet_valid(packet_info))
-        return 0;
+        return;
 
     auto packet = packet_info->packet;
     TcpConnection* connection = nullptr;
@@ -139,8 +139,6 @@ uint16_t TCP::handle_packet(const packet_info_t* packet_info, const IPV4::packet
         delete response_connection;
         Network::send_packet(&response_info);
     }
-
-    return get_header_size();
 }
 
 void TCP::send_data(const void* data, uint16_t data_size, const TcpConnection* connection)
