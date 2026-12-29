@@ -4,7 +4,7 @@
 #include <kstddef.h>
 
 #include "NetworkConsts.h"
-#include "Socket.h"
+#include "TcpConnection.h"
 #include "UDP.h"
 
 #define DNS_PORT 53
@@ -90,11 +90,11 @@ private:
 
     struct pending_queue_entry
     {
-        Socket* socket = nullptr;
+        TcpConnection* connection = nullptr;
         const char* hostname = nullptr;
     };
 
-    // Queue of packets sockets waiting for their destination IP to be resolved
+    // Queue of connections waiting for their destination IP to be resolved
     static pending_queue_entry pending_queue[DNS_PENDING_QUEUE_SIZE];
     static size_t pending_queue_size;
 
@@ -129,7 +129,7 @@ private:
     static const uint8_t google_dns_ip[IPV4_ADDR_LEN];
 
 public:
-    static void resolve_hostname(const char* hostname, Socket* socket);
+    static void resolve_hostname(const char* hostname, TcpConnection* connection);
 
     static bool handle_packet(const UDP::packet_t* packet);
 };

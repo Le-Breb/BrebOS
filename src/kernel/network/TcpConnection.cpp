@@ -1,4 +1,4 @@
-#include "Socket.h"
+#include "TcpConnection.h"
 
 #include "DNS.h"
 #include "../utils/Endianness.h"
@@ -10,9 +10,9 @@
 
 #define CLOSE_TIMEOUT_US 1000000 // Maximum time spent closing connections upon shutdown
 
-list<Socket*> Socket::sockets = {};
+list<TcpConnection*> TcpConnection::connections = {};
 
-void Socket::acknowledge(const TCP::packet_info_t* packet_info, uint8_t* response_buf, bool fin)
+void TcpConnection::acknowledge(const TCP::packet_info_t* packet_info, uint8_t* response_buf, bool fin)
 {
     auto payload_size = packet_info->size - (packet_info->packet->header_len >> 4) * sizeof(uint32_t);
     ack_num = Endianness::switch32(packet_info->packet->seq_num) + payload_size; // Set next expected packet;
@@ -21,15 +21,15 @@ void Socket::acknowledge(const TCP::packet_info_t* packet_info, uint8_t* respons
     TCP::write_ack_header(response_buf, this, fin);
 }
 
-uint8_t* Socket::create_packet_response(uint16_t payload_size, const IPV4::packet_t* ipv4_packet,
-                                        const Ethernet::packet_t* ethernet_packet,
-                                        Ethernet::packet_info_t& response_info)
+uint8_t* TcpConnection::create_packet_response(uint16_t payload_size, const IPV4::packet_t* ipv4_packet,
+                                               const Ethernet::packet_t* ethernet_packet,
+                                               Ethernet::packet_info_t& response_info)
 {
     return IPV4::create_packet(payload_size, IPV4_PROTOCOL_TCP, ipv4_packet->header.saddr,
                                (uint8_t*)ethernet_packet->header.src, response_info);
 }
 
-void Socket::close(const char* error_message)
+void TcpConnection::close(const char* error_message)
 {
     state = TCP::State::CLOSED;
 
@@ -43,28 +43,28 @@ void Socket::close(const char* error_message)
     listener->on_connection_terminated(error_message);
 }
 
-const uint8_t* Socket::get_peer_ip() const
+const uint8_t* TcpConnection::get_peer_ip() const
 {
     return peer_ip;
 }
 
-uint16_t Socket::get_peer_port() const
+uint16_t TcpConnection::get_peer_port() const
 {
     return peer_port;
 }
 
-const char* Socket::get_hostname() const
+const char* TcpConnection::get_hostname() const
 {
     return hostname;
 }
 
-void Socket::on_hostname_resolved(const uint8_t peer_ip[4])
+void TcpConnection::on_hostname_resolved(const uint8_t peer_ip[4])
 {
     memcpy(this->peer_ip, peer_ip, IPV4_ADDR_LEN);
     send_data(start_packet.data, start_packet.size);
 }
 
-Socket::Socket(uint8_t peer_ip[IPV4_ADDR_LEN], uint16_t peer_port) : hostname(nullptr), peer_port(peer_port)
+TcpConnection::TcpConnection(uint8_t peer_ip[IPV4_ADDR_LEN], uint16_t peer_port) : hostname(nullptr), peer_port(peer_port)
 {
     memcpy(ip, Network::ip, IPV4_ADDR_LEN);
     memcpy(this->peer_ip, peer_ip, IPV4_ADDR_LEN);
@@ -72,35 +72,35 @@ Socket::Socket(uint8_t peer_ip[IPV4_ADDR_LEN], uint16_t peer_port) : hostname(nu
     while (port_used(port))
         port = Network::random_ephemeral_port();
 
-    sockets.add(this);
+    connections.add(this);
 }
 
-Socket::Socket(const char* hostname, uint16_t peer_port) : Socket(strcmp("host", hostname) ? Network::null_ip :
-    Network::gateway_ip, peer_port)
+TcpConnection::TcpConnection(const char* hostname, uint16_t peer_port) :
+    TcpConnection(strcmp("host", hostname) ? Network::null_ip : Network::gateway_ip, peer_port)
 {
     this->hostname = strdup(hostname);
 }
 
-void Socket::set_listener(TCP_listener* listener)
+void TcpConnection::set_listener(TCP_listener* listener)
 {
     this->listener = listener;
 }
 
-Socket::~Socket()
+TcpConnection::~TcpConnection()
 {
-    sockets.remove(this);
+    connections.remove(this);
     free((void*)hostname);
     delete[] (char*)start_packet.data; // Not sent, as the connection could not be established
 }
 
-void Socket::initialize()
+void TcpConnection::initialize()
 {
     state = TCP::State::SYN_SENT;
     TCP::send_sync(this);
 }
 
-void Socket::handle_packet(const TCP::packet_info_t* packet_info, const IPV4::packet_t* ipv4_packet,
-                           const Ethernet::packet_t* ethernet_packet)
+void TcpConnection::handle_packet(const TCP::packet_info_t* packet_info, const IPV4::packet_t* ipv4_packet,
+                                  const Ethernet::packet_t* ethernet_packet)
 {
     auto packet = packet_info->packet;
     auto flags = packet->flags;
@@ -202,26 +202,26 @@ void Socket::handle_packet(const TCP::packet_info_t* packet_info, const IPV4::pa
     close(error_message);
 }
 
-Socket* Socket::port_used(uint16_t port)
+TcpConnection* TcpConnection::port_used(uint16_t port)
 {
-    for (const auto socket : sockets)
+    for (const auto connection : connections)
     {
-        if (socket->port == port)
-            return socket;
+        if (connection->port == port)
+            return connection;
     }
 
     return nullptr;
 }
 
-void Socket::close_all_connections()
+void TcpConnection::close_all_connections()
 {
-    for (const auto& socket : sockets)
-        if (socket->state == TCP::State::ESTABLISHED)
-            TCP::send_fin_ack(socket);
+    for (const auto& connection : connections)
+        if (connection->state == TCP::State::ESTABLISHED)
+            TCP::send_fin_ack(connection);
 
     auto is_closing = [] {
-        for (const auto& socket : sockets)
-            if (socket->state == TCP::State::FIN_WAIT_1 || socket->state == TCP::State::CLOSE_WAIT)
+        for (const auto& connection : connections)
+            if (connection->state == TCP::State::FIN_WAIT_1 || connection->state == TCP::State::CLOSE_WAIT)
                 return true;
         return false;
     };
@@ -232,14 +232,15 @@ void Socket::close_all_connections()
         Network::poll();
 }
 
-Socket* Socket::reset_response_socket(uint8_t peer_ip[IPV4_ADDR_LEN], uint16_t peer_port, uint32_t peer_seq_num)
+TcpConnection* TcpConnection::reset_response_connection(uint8_t peer_ip[IPV4_ADDR_LEN], uint16_t peer_port,
+                                                        uint32_t peer_seq_num)
 {
-    auto socket = new Socket(peer_ip, peer_port);
-    socket->ack_num = peer_seq_num + 1;
-    return socket;
+    auto connection = new TcpConnection(peer_ip, peer_port);
+    connection->ack_num = peer_seq_num + 1;
+    return connection;
 }
 
-void Socket::send_data(const void* data, uint16_t size)
+void TcpConnection::send_data(const void* data, uint16_t size)
 {
     // Connection not ready, save enqueue packet and initialize
     if (state == TCP::State::CLOSED)

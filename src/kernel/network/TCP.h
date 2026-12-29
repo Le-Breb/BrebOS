@@ -19,11 +19,11 @@
 #define TCP_FLAG_CWR  0x80  // Congestion Window Reduced (RFC 3168)
 #define TCP_FLAG_NS   0x100 // ECN Nonce Concealment Protection (RFC 3540)
 
-class Socket;
+class TcpConnection;
 
 class TCP
 {
-    friend class Socket;
+    friend class TcpConnection;
 
 public:
     enum class State
@@ -80,31 +80,31 @@ public:
 
 private:
 
-    static void write_header(uint8_t* buf, const Socket* socket, uint8_t flags, uint16_t data_size);
+    static void write_header(uint8_t* buf, const TcpConnection* connection, uint8_t flags, uint16_t data_size);
 
-    static void write_sync_header(uint8_t* buf, const Socket* socket);
+    static void write_sync_header(uint8_t* buf, const TcpConnection* connection);
 
-    static void write_ack_header(uint8_t* buf, const Socket* socket, bool fin = false);
+    static void write_ack_header(uint8_t* buf, const TcpConnection* connection, bool fin = false);
 
-    static void write_reset_header(uint8_t* buf, const Socket* socket);
+    static void write_reset_header(uint8_t* buf, const TcpConnection* connection);
 
-    static void write_fin_ack_header(uint8_t* buf, const Socket* socket);
+    static void write_fin_ack_header(uint8_t* buf, const TcpConnection* connection);
 
-    static void write_push_ack_header(uint8_t* buf, const Socket* socket, uint16_t data_size);
+    static void write_push_ack_header(uint8_t* buf, const TcpConnection* connection, uint16_t data_size);
 
     static uint16_t compute_checksum(const header_t* header, uint32_t dest_ip, uint16_t payload_size);
 
-    static void send_fin_ack(Socket* socket);
+    static void send_fin_ack(TcpConnection* connection);
 
     static void fill_pseudo_header(pseudo_header_t& pseudo_header, const header_t* header, uint32_t dest_ip, uint16_t payload_size);
 
-    static void send_sync(const Socket* socket);
+    static void send_sync(const TcpConnection* connection);
 
     [[nodiscard]] static bool packet_valid(const packet_info_t* packet_info);
 public:
     static uint16_t handle_packet(const packet_info_t* packet_info, const IPV4::packet_t* ipv4_packet, const Ethernet::packet_t* ethernet_packet);
 
-    static void send_data(const void* data, uint16_t data_size, const Socket* socket);
+    static void send_data(const void* data, uint16_t data_size, const TcpConnection* connection);
 };
 
 #endif //TCP_H

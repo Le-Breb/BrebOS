@@ -2,7 +2,7 @@
 
 #include <kstddef.h>
 
-#include "Socket.h"
+#include "TcpConnection.h"
 #include "TCP.h"
 #include "../core/fb.h"
 #include "../core/memory/memory.h"
@@ -194,7 +194,7 @@ void HTTP::send_get(const char* uri)
     request->num_headers = num_headers;
     header_t headers[num_headers]{};
     headers[0].name = (char*)"Host";
-    headers[0].value = (char*)socket->get_hostname();
+    headers[0].value = (char*)connection->get_hostname();
     headers[1].name = (char*)"User-Agent";
     headers[1].value = (char*)"BrebOS";
     headers[2].name = (char*)"Accept";
@@ -208,8 +208,8 @@ void HTTP::send_get(const char* uri)
 
     state = State::GET_SENT;
 
-    printf_info("Downloading %s from %s:%u", uri, socket->get_hostname(), socket->get_peer_port());
-    socket->send_data(packet, packet_size);
+    printf_info("Downloading %s from %s:%u", uri, connection->get_hostname(), connection->get_peer_port());
+    connection->send_data(packet, packet_size);
 }
 
 void* HTTP::handle_response_continuation(void* packet, uint16_t packet_size)
@@ -324,7 +324,7 @@ void HTTP::on_data_received(void* packet, uint16_t packet_size)
         }
         default:
             printf("HTTP packet received while on state %d\n", (int)state);
-            socket->close(); // Deletes this
+            connection->close(); // Deletes this
             return;
     }
 
@@ -416,7 +416,7 @@ void* HTTP::fail(const char* format, ...)
     va_end(list);
 
     state = State::CLOSED;
-    socket->close(); // Deletes this
+    connection->close(); // Deletes this
     return nullptr;
 }
 

@@ -194,7 +194,7 @@ void DNS::display_response(const header_t* header)
     }
 }
 
-void DNS::resolve_hostname(const char* hostname, Socket* socket)
+void DNS::resolve_hostname(const char* hostname, TcpConnection* connection)
 {
     if (pending_queue_size == DNS_PENDING_QUEUE_SIZE)
     {
@@ -205,11 +205,11 @@ void DNS::resolve_hostname(const char* hostname, Socket* socket)
     // Copy hostname
     auto* host_name_cpy = strdup(hostname);
 
-    // Enqueu socket
+    // Enqueue connection
     uint pending_queue_free_idx = 0;
-    while (pending_queue[pending_queue_free_idx].socket)
+    while (pending_queue[pending_queue_free_idx].connection)
         pending_queue_free_idx++;
-    pending_queue[pending_queue_free_idx] = {socket, host_name_cpy};
+    pending_queue[pending_queue_free_idx] = {connection, host_name_cpy};
     pending_queue_size++;
 
     // Build request
@@ -304,19 +304,19 @@ bool DNS::handle_packet(const UDP::packet_t* packet)
         return true;
     }
 
-    // Find the socket which requested this hostname's resolution
+    // Find the connection which requested this hostname's resolution
     uint pending_queue_idx = 0;
     while (pending_queue_idx < DNS_PENDING_QUEUE_SIZE &&
-            (!pending_queue[pending_queue_idx].socket || strcmp(pending_queue[pending_queue_idx].hostname, resolved_hostname) != 0))
+            (!pending_queue[pending_queue_idx].connection || strcmp(pending_queue[pending_queue_idx].hostname, resolved_hostname) != 0))
         pending_queue_idx++;
     if (pending_queue_idx != DNS_PENDING_QUEUE_SIZE)
     {
-        // Tell socket its hostname has been resolved
-        pending_queue[pending_queue_idx].socket->on_hostname_resolved(resolved_ip);
+        // Tell connection its hostname has been resolved
+        pending_queue[pending_queue_idx].connection->on_hostname_resolved(resolved_ip);
 
         // Free pending queue entry
         pending_queue_size--;
-        pending_queue[pending_queue_idx].socket = nullptr;
+        pending_queue[pending_queue_idx].connection = nullptr;
         free((void*)pending_queue[pending_queue_idx].hostname);
         pending_queue[pending_queue_idx].hostname = nullptr;
     }

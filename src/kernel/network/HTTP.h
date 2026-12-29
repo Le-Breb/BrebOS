@@ -148,7 +148,7 @@ private:
 
     void* handle_response_descriptor(const void* packet, uint16_t packet_size);
 
-    // Socket listener callback
+    // TCP listener callback
     void on_connection_terminated(const char* error_message) override;
 
     static void close_instance(HTTP* instance);

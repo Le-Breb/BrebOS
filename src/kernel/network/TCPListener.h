@@ -3,16 +3,16 @@
 #include <stdint.h>
 
 
-class Socket;
+class TcpConnection;
 
 /**
- * Interface for any class that listen to a certain socket.
- * This allows to automatically call some callbacks when certain socket events occur
+ * Interface for any class that listen to a certain connection.
+ * This allows to automatically call some callbacks when certain connection events occur
  */
 class TCP_listener
 {
 protected:
-    Socket* socket;
+    TcpConnection* connection;
 
 public:
     TCP_listener(uint8_t peer_ip[IPV4_ADDR_LEN], uint16_t peer_port);

@@ -3,7 +3,7 @@
 #include "fb.h"
 #include "IO.h"
 #include "../file_management/FAT.h"
-#include "../network/Socket.h"
+#include "../network/TcpConnection.h"
 #include "../processes/scheduler.h"
 #include "../utils/profiling.h"
 
@@ -17,7 +17,7 @@ extern "C" uint is_running_in_qemu_asm();
 	Memory::flush_dirty_inodes();
 	VFS::shutdown();
 	FAT::shutdown();
-	Socket::close_all_connections();
+	TcpConnection::close_all_connections();
 	Scheduler::shutdown();
 
 	power_off();

@@ -1,5 +1,5 @@
-#ifndef SOCKET_H
-#define SOCKET_H
+#ifndef TCPCONNECTION_H
+#define TCPCONNECTION_H
 #include <stdint.h>
 
 #include "Network.h"
@@ -7,7 +7,7 @@
 #include "TCP.h"
 #include "../utils/list.h"
 
-class Socket
+class TcpConnection
 {
 public:
     struct packet
@@ -32,7 +32,7 @@ private:
 
     packet_t start_packet; // Packet to send when handhsake is completed
 
-    static list<Socket*> sockets; // List of all sockets
+    static list<TcpConnection*> connections; // List of all connections
 
     void acknowledge(const TCP::packet_info_t* packet_info, uint8_t* response_buf, bool fin = false);
 
@@ -41,25 +41,26 @@ private:
                                                          const Ethernet::packet_t* ethernet_packet,
                                                          Ethernet::packet_info_t& response_info);
 public:
-    Socket(uint8_t peer_ip[IPV4_ADDR_LEN], uint16_t peer_port);
+    TcpConnection(uint8_t peer_ip[IPV4_ADDR_LEN], uint16_t peer_port);
 
-    Socket(const char* hostname, uint16_t peer_port);
+    TcpConnection(const char* hostname, uint16_t peer_port);
 
     void set_listener(TCP_listener* listener);
 
-    ~Socket();
+    ~TcpConnection();
 
     void initialize();
 
     void handle_packet(const TCP::packet_info_t* packet_info, const IPV4::packet_t* ipv4_packet,
                        const Ethernet::packet_t* ethernet_packet);
 
-    [[nodiscard]] static Socket* port_used(uint16_t port);
+    [[nodiscard]] static TcpConnection* port_used(uint16_t port);
 
     static void close_all_connections();
 
-    // Creates a dummy socket in order to send RST in unhandled situations
-    static Socket* reset_response_socket(uint8_t peer_ip[IPV4_ADDR_LEN], uint16_t peer_port, uint32_t peer_seq_num);
+    // Creates a dummy connection in order to send RST in unhandled situations
+    static TcpConnection* reset_response_connection(uint8_t peer_ip[IPV4_ADDR_LEN], uint16_t peer_port,
+                                                    uint32_t peer_seq_num);
 
     void send_data(const void* data, uint16_t size);
 
@@ -75,4 +76,4 @@ public:
 };
 
 
-#endif //SOCKET_H
+#endif //TCPCONNECTION_H
