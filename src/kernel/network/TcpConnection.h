@@ -36,6 +36,9 @@ private:
 
     void acknowledge(const TCP::packet_info_t* packet_info, uint8_t* response_buf, bool fin = false);
 
+    // Starts closing the connection, by telling the peer that we have no more data to send
+    void send_fin();
+
     // Creates a buffer set up to respond to a received packet
     [[nodiscard]] static uint8_t* create_packet_response(uint16_t payload_size, const IPV4::packet_t* ipv4_packet,
                                                          const Ethernet::packet_t* ethernet_packet,

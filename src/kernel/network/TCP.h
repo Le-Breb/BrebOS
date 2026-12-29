@@ -94,7 +94,7 @@ private:
 
     static uint16_t compute_checksum(const header_t* header, uint32_t dest_ip, uint16_t payload_size);
 
-    static void send_fin_ack(TcpConnection* connection);
+    static void send_fin_ack(const TcpConnection* connection);
 
     static void fill_pseudo_header(pseudo_header_t& pseudo_header, const header_t* header, uint32_t dest_ip, uint16_t payload_size);
 

@@ -213,11 +213,18 @@ TcpConnection* TcpConnection::port_used(uint16_t port)
     return nullptr;
 }
 
+void TcpConnection::send_fin()
+{
+    TCP::send_fin_ack(this);
+    seq_num++; // FIN consumes a sequence number
+    state = TCP::State::FIN_WAIT_1;
+}
+
 void TcpConnection::close_all_connections()
 {
     for (const auto& connection : connections)
         if (connection->state == TCP::State::ESTABLISHED)
-            TCP::send_fin_ack(connection);
+            connection->send_fin();
 
     auto is_closing = [] {
         for (const auto& connection : connections)

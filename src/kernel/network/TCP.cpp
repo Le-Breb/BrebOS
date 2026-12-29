@@ -81,7 +81,7 @@ uint16_t TCP::compute_checksum(const header_t* header, uint32_t dest_ip, uint16_
     return Network::checksum_add(c1, c2);
 }
 
-void TCP::send_fin_ack(TcpConnection* connection)
+void TCP::send_fin_ack(const TcpConnection* connection)
 {
     auto header_size = get_header_size();
     Ethernet::packet_info_t response_info;
@@ -91,8 +91,6 @@ void TCP::send_fin_ack(TcpConnection* connection)
                                    response_info);
     write_fin_ack_header(buf, connection);
 
-    connection->seq_num++;
-    connection->state = State::FIN_WAIT_1;
     Network::send_packet(&response_info);
 }
 
