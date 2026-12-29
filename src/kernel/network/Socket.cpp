@@ -4,6 +4,7 @@
 #include "../utils/Endianness.h"
 #include "Network.h"
 #include "../core/fb.h"
+#include "../core/memory/memory.h"
 #include "../core/PIT.h"
 #include "../core/system.h"
 
@@ -88,6 +89,8 @@ void Socket::set_listener(TCP_listener* listener)
 Socket::~Socket()
 {
     sockets.remove(this);
+    free((void*)hostname);
+    delete[] (char*)start_packet.data; // Not sent, as the connection could not be established
 }
 
 void Socket::initialize()
@@ -124,6 +127,7 @@ void Socket::handle_packet(const TCP::packet_info_t* packet_info, const IPV4::pa
 
         // Now that connection is established, send the first packet
         send_data(start_packet.data, start_packet.size);
+        start_packet = {}; // send_data freed it
         return;
     }
     if (flags == TCP_FLAG_ACK && state == TCP::State::CLOSE_WAIT)

@@ -45,16 +45,10 @@ HTTP::response::response(const void* packet, uint16_t packet_size) : method(null
 
     // Get status code
     if (remaining_size < 3 + 1)
-    {
-        delete[] method;
         return;
-    }
     status = parse_status_code(cpacket);
     if (status == 0)
-    {
-        delete[] method;
         return;
-    }
 
     // Update pointers and sizes
     remaining_size -= 3 + 1; // + ' '
@@ -64,7 +58,6 @@ HTTP::response::response(const void* packet, uint16_t packet_size) : method(null
     const char* reason_end = find_char(cpacket, '\r', remaining_size);
     if (reason_end == nullptr || reason_end + 2 > cpacket + remaining_size)
     {
-        delete[] method;
         status = 0;
         return;
     }
@@ -80,9 +73,8 @@ HTTP::response::response(const void* packet, uint16_t packet_size) : method(null
     num_headers = count_headers(cpacket, remaining_size);
     if (num_headers == (uint16_t)-1)
     {
-        delete[] method;
         status = 0;
-        delete[] reason;
+        num_headers = 0;
         return;
     }
 
@@ -129,6 +121,19 @@ HTTP::response::response(const void* packet, uint16_t packet_size) : method(null
         cpacket += header_value_len + 2; // + \r + \n
         remaining_size -= header_value_len + 2;
     }
+}
+
+HTTP::response::~response()
+{
+    delete[] method;
+    delete[] reason;
+
+    for (auto i = 0; i < num_headers; i++)
+    {
+        delete[] headers[i].name;
+        delete[] headers[i].value;
+    }
+    delete[] headers;
 }
 
 HTTP::header_t* HTTP::response::get_header(const char* name) const

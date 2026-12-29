@@ -69,6 +69,8 @@ public:
          */
         response(const void* packet, uint16_t packet_size);
 
+        ~response();
+
         header_t* get_header(const char* name) const;
     };
 
