@@ -2,12 +2,6 @@
 #define INCLUDE_SYSCALLS_H
 
 /**
- * Blocks the process until a key is pressed and return it
- * @return pressed key
- */
-char get_keystroke();
-
-/**
  * Gets the size of a file
  * @param path path of the file
  * @return size of the file, -1 on error

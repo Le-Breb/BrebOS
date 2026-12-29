@@ -101,7 +101,7 @@ Process::Process(const string& bin_path, uint lowest_free_pe, Memory::page_table
     memcpy(signal_action, signal_default_action, sizeof(signal_action));
 
     int tty_opening_err;
-    if (FileInterface* stdin = VFS::open_tty(TTY::Target::STDOUT, tty_opening_err))
+    if (FileInterface* stdin = VFS::open_tty(TTY::Target::STDIN, tty_opening_err))
         file_descriptors[0] = new file_descriptor(0, stdin->fd);
     if (FileInterface* stdout = VFS::open_tty(TTY::Target::STDOUT, tty_opening_err))
         file_descriptors[1] = new file_descriptor(1, stdout->fd);

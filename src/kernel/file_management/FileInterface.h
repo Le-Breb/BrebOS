@@ -55,20 +55,45 @@ public:
     SharedPointer<Inode> inode;
 };
 
+/**
+ * The console. All TTY objects share the same input, edited line by line: a line can be read once it is complete
+ */
 class TTY : public FileInterface
 {
+    static constexpr uint INPUT_SIZE = 4096; // Power of 2, as positions wrap around
+    static constexpr uint ECHO_SIZE = 256; // Same
+
+    // Ring buffer. Positions only get reduced modulo its size when accessing it:
+    // [read_pos, committed_pos) contains complete lines, [committed_pos, write_pos) the one being edited
+    static char input[INPUT_SIZE];
+    static volatile uint read_pos;
+    static volatile uint committed_pos;
+    static volatile uint write_pos;
+
+    // Keys to display. The interrupt handler can't do it, as it may have interrupted a write to the framebuffer
+    static char echo[ECHO_SIZE];
+    static uint echo_read_pos;
+    static uint echo_write_pos;
+
+    static WaitQueue read_queue; // Processes waiting for a line
+
+    static void echo_key(char key);
 public:
     enum Target
     {
-        STDOUT, STDERR
+        STDIN, STDOUT, STDERR
     };
     Target target;
+    static constexpr char END_OF_INPUT = 4; // Ctrl-D
 
     TTY(int fd, int flags, Target target);
     int read(void* buf, uint count) override;
     off_t lseek(off_t offset, int whence) override;
     int write(void* buf, uint count) override;
     int fstat(struct stat* statbuf) override;
+
+    static void handle_key(char key);
+    static void flush_echo();
 };
 
 class Pipe : public FileInterface

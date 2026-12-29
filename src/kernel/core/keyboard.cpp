@@ -1,13 +1,10 @@
 #include "keyboard.h"
 
-#include "../processes/scheduler.h"
 #include "IO.h"
-#include "fb.h"
+#include "../file_management/FileInterface.h"
 
 #define CTRL_PRESSED 1
 #define CTRL_RELEASED 157
-
-#define KEYS_BUFFER_SIZE 128
 
 #define SHIFT_PRESSED 2
 #define LEFT_SHIFT_RELEASED 170
@@ -51,9 +48,6 @@ char Keyboard::kbd_US[128] =
     0, /* F12 Key */
     0, /* All other keys are undefined */
 };
-
-CircularBuffer<char> Keyboard::keys{KEYS_BUFFER_SIZE};
-WaitQueue Keyboard::wait_queue{};
 
 void Keyboard::init()
 {
@@ -159,12 +153,11 @@ void Keyboard::handle_char(unsigned char c)
             }
         }
 
+        if (ctrl_hold && c == 'd')
+            c = TTY::END_OF_INPUT;
+
         if (c)
-        {
-            char key = (char)c;
-            keys.write(&key, 1); // Dropped if the buffer is full
-            wait_queue.wake_all();
-        }
+            TTY::handle_key((char)c);
     }
     else if (c == CTRL_RELEASED)
         ctrl_hold = false;
@@ -188,22 +181,6 @@ void Keyboard::poll_key_press()
         if (!(status & KBD_STATUS_MOUSE_DATA) && scan_code < 128)
             return;
     }
-}
-
-int Keyboard::get_key()
-{
-    // Tell the host that the system is idle, waiting for user input, once the display is up to date
-    if (keys.empty())
-        FB::request_ready_signal();
-
-    if (const int err = wait_queue.wait([] { return !keys.empty(); }))
-        return err;
-
-    const InterruptsDisabled no_irq; // The interrupt handler writes to the buffer
-    CircularBuffer<char>::section* sections = keys.read(1);
-    const char key = *sections[0].beg;
-    free(sections);
-    return key;
 }
 
 void Keyboard::interrupt_handler()

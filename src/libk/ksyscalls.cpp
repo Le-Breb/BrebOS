@@ -1,15 +1,4 @@
 #include "ksyscalls.h"
-#include <errno.h>
-
-char get_keystroke()
-{
-	int keystroke;
-	do
-		__asm__ volatile ("int $0x80" : "=a"(keystroke) : "a"(4));
-	while (keystroke == -EINTR); // Interrupted by a signal
-
-	return (char) keystroke;
-}
 
 unsigned int get_file_size(const char* path)
 {

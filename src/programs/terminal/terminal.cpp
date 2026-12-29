@@ -2,36 +2,55 @@
 #include <stdio.h>
 #include <unistd.h>
 #include <sys/wait.h>
-#include <ksyscalls.h>
+#include <errno.h>
 
 extern char** environ;
 
-#define MAX_CMD_LEN 100
+#define MAX_CMD_LEN 4096
 
-#define DIGIT(c) (c >= '0' && c <= '9')
+char cmd[MAX_CMD_LEN + 1];
 
-char cmd[MAX_CMD_LEN];
-unsigned int c_id = 0;
-
-void clear_cmd()
+bool read_cmd()
 {
-	c_id = 0;
-	for (int i = 0; i < MAX_CMD_LEN; ++i)
-		cmd[i] = 0;
-}
+	size_t len = 0;
+	bool too_long = false;
 
-void handlechar(char c)
-{
-	if (c == '\b')
+	while (1)
 	{
-        if (!c_id)
-			return;
-		cmd[--c_id] = '\0';
-    }
-	else cmd[c_id++] = c;
+		const ssize_t r = read(0, cmd + len, MAX_CMD_LEN - len);
+		if (r < 0)
+		{
+			if (errno == EINTR)
+				continue;
+			perror("Read failed");
+			_exit(1);
+		}
+		if (r == 0) // Ctrl-D
+		{
+			if (len || too_long)
+				continue;
+			putchar('\n');
+			return false;
+		}
 
-	printf("%c", c);
-	fflush(stdout);
+		len += r;
+		if (cmd[len - 1] == '\n')
+			break;
+		if (len == MAX_CMD_LEN) // Skip the whole line
+		{
+			too_long = true;
+			len = 0;
+		}
+	}
+
+	if (too_long)
+	{
+		fprintf(stderr, "Command should be less than %u characters long\n", MAX_CMD_LEN);
+		return false;
+	}
+
+	cmd[len - 1] = '\0';
+	return true;
 }
 
 void exec(const char** argv)
@@ -66,31 +85,11 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
 		printf(">>> ");
         fflush(stdout);
 
-		while (1)
-		{
-			if (c_id == MAX_CMD_LEN)
-			{
-				fprintf(stderr, "Command should be less than %u characters long\n", MAX_CMD_LEN);
-				break;
-			}
-
-			char c = get_keystroke();
-
-			if (c == '\n')
-			{
-				putchar('\n');
-				break;
-			}
-			handlechar(c);
-		}
-
-		if (c_id != MAX_CMD_LEN)
+		if (read_cmd())
 		{
 			const char* argv[4] = {"/bin/42sh", "-c", cmd, nullptr};
 			exec(argv);
 		}
-
-		clear_cmd();
 	}
 
 	return 0;

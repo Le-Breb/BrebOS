@@ -12,6 +12,7 @@
 #include "system.h"
 #include "../misc/debugcon.h"
 #include "../misc/HostLink.h"
+#include "../file_management/FileInterface.h"
 
 extern char _binary_Lat15_VGA16_psf_start[]; // NOLINT(*-reserved-identifier)
 
@@ -424,6 +425,7 @@ void FB::refresh_loop()
 		// Consume the request before flushing: everything written before it was made is then part of this flush
 		const bool ready_requested = ready_signal_requested;
 		ready_signal_requested = false;
+		TTY::flush_echo();
 		if (flush())
 		{
 			if (ready_requested)

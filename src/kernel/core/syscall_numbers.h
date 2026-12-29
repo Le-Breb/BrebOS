@@ -6,7 +6,6 @@ namespace SyscallNumber
     constexpr int TERMINATE_PROCESS      = 1;
     constexpr int PRINTF                 = 2;
     constexpr int GDB_NOTIFY_ELF         = 3;
-    constexpr int GET_KEY                = 4;
     constexpr int GET_PID                = 5;
     constexpr int SHUTDOWN               = 6;
     constexpr int SLEEP                  = 7;

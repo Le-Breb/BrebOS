@@ -14,7 +14,6 @@
 #include <errno.h>
 #include <bits/wint_t.h>
 
-#include "keyboard.h"
 #include "PIT.h"
 #include "../misc/GDB.h"
 #include "abi-bits/fcntl.h"
@@ -41,13 +40,6 @@ Syscall::SyscallResult Syscall::terminate_process(Process* p, int ret_val)
     p->terminate_with_value(ret_val);
 
     return SyscallResult::ScheduleExit;
-}
-
-Syscall::SyscallResult Syscall::get_key(Process* p)
-{
-    p->cpu_state.eax = Keyboard::get_key();
-
-    return SyscallResult::ReturnToUser;
 }
 
 [[noreturn]]
@@ -81,8 +73,6 @@ void Syscall::dispatcher(const cpu_state_t* cpu_state, const stack_state_t* stac
                     GDB::get_instance()->unload_elf((const char*)cpu_state->ebx);
                 return SyscallResult::ReturnToUser;
             }
-            case SyscallNumber::GET_KEY:
-                return get_key(p);
             case SyscallNumber::GET_PID:
                 get_pid(p);
                 return SyscallResult::ReturnToUser;

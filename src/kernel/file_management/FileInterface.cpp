@@ -8,8 +8,17 @@
 #include "../core/fb.h"
 #include <fcntl.h>
 
-#include "../core/keyboard.h"
+#include "../core/interrupts.h"
 #include "../core/memory/memory.h"
+
+char TTY::input[INPUT_SIZE];
+volatile uint TTY::read_pos = 0;
+volatile uint TTY::committed_pos = 0;
+volatile uint TTY::write_pos = 0;
+char TTY::echo[ECHO_SIZE];
+uint TTY::echo_read_pos = 0;
+uint TTY::echo_write_pos = 0;
+WaitQueue TTY::read_queue{};
 
 FileInterface::FileInterface(int fd, int flags, uint64_t offset, FileType type) : fd(fd), flags(flags), offset(offset), type(type)
 {
@@ -160,6 +169,55 @@ int File::fstat(struct stat* statbuf)
     return 0;
 }
 
+void TTY::echo_key(char key)
+{
+    if (echo_write_pos - echo_read_pos < ECHO_SIZE)
+        echo[echo_write_pos++ % ECHO_SIZE] = key;
+}
+
+void TTY::flush_echo()
+{
+    const InterruptsDisabled no_irq; // The interrupt handler writes to the buffer
+    while (echo_read_pos != echo_write_pos)
+        FB::write(&echo[echo_read_pos++ % ECHO_SIZE], 1);
+}
+
+void TTY::handle_key(char key)
+{
+    const uint used = write_pos - read_pos;
+
+    if (key == '\b')
+    {
+        if (write_pos != committed_pos)
+        {
+            write_pos = write_pos - 1;
+            echo_key(key);
+        }
+    }
+    else if (key == '\n' || key == END_OF_INPUT)
+    {
+        if (used < INPUT_SIZE)
+        {
+            input[write_pos % INPUT_SIZE] = key;
+            write_pos = write_pos + 1;
+            committed_pos = write_pos;
+            if (key == '\n')
+                echo_key(key);
+            read_queue.wake_all();
+        }
+    }
+    else if (used < INPUT_SIZE - 1) // Keep room to end the line
+    {
+        input[write_pos % INPUT_SIZE] = key;
+        write_pos = write_pos + 1;
+        echo_key(key);
+    }
+
+    // The key has been handled, but nobody will wake up for it
+    if (read_pos == committed_pos)
+        FB::request_ready_signal();
+}
+
 TTY::TTY(int fd, int flags, Target target) : FileInterface(fd, flags, 0, FileType::TTY), target(target)
 {
 }
@@ -169,11 +227,35 @@ int TTY::read(void* buf, uint count)
     if (!count)
         return 0;
 
-    const int key = Keyboard::get_key();
-    if (key < 0)
-        return key;
-    *(char*)buf = (char)key;
-    return 1;
+    const int err = read_queue.wait([]
+    {
+        if (read_pos != committed_pos)
+            return true;
+        // Tell the host that the system is idle, waiting for user input, once the display is up to date
+        FB::request_ready_signal();
+        return false;
+    });
+    if (err)
+        return err;
+
+    const uint end = committed_pos;
+    uint pos = read_pos;
+    uint num = 0;
+    char key = '\0';
+    while (pos != end && num < count && key != '\n')
+    {
+        key = input[pos % INPUT_SIZE];
+        if (key == END_OF_INPUT)
+            break;
+        ((char*)buf)[num++] = key;
+        pos++;
+    }
+    // Ctrl-D makes read return what was typed so far, without a line break. On an empty line that is 0 bytes, i.e. end of file
+    if (pos != end && key != '\n' && input[pos % INPUT_SIZE] == END_OF_INPUT)
+        pos++;
+    read_pos = pos;
+
+    return (int)num;
 }
 
 off_t TTY::lseek([[maybe_unused]] off_t offset, [[maybe_unused]] int whence)
@@ -183,6 +265,8 @@ off_t TTY::lseek([[maybe_unused]] off_t offset, [[maybe_unused]] int whence)
 
 int TTY::write(void* buf, uint count)
 {
+    flush_echo(); // What was typed before comes first
+
     if (target == STDERR)
         FB::set_fg(FB_RED);
     FB::write((char*)buf, count);
