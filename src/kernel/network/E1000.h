@@ -7,6 +7,7 @@
 #include "../core/PCI.h"
 #include "../core/interrupts.h"
 #include "../core/interrupt_handler.h"
+#include "../processes/WaitQueue.h"
 
 // Most of the code comes from https://wiki.osdev.org/Intel_Ethernet_i217
 
@@ -119,7 +120,17 @@ public:
 };
 
 
-#define E1000_NUM_RX_DESC 32
+// Interrupt causes (ICR and IMS registers)
+
+#define INT_LSC                         (1 << 2)    // Link Status Change
+#define INT_RXDMT0                      (1 << 4)    // Few free receive descriptors left, see RTCL_RDMTS
+#define INT_RXO                         (1 << 6)    // Receiver Overrun: packets were dropped, as no descriptor was free
+#define INT_RXT0                        (1 << 7)    // Packet received
+#define INT_ENABLED                     (INT_LSC | INT_RXDMT0 | INT_RXO | INT_RXT0)
+
+// Should hold a full TCP window (see DEFAULT_TCP_WINDOW_SIZE), as dropped packets are not recovered
+#define E1000_NUM_RX_DESC 64
+#define E1000_RX_BUFFER_SIZE 2048 // Must match RCTL_BSIZE. Frames are at most 1522 bytes, as RCTL_LPE is not set
 #define E1000_NUM_TX_DESC 8
 
 struct e1000_rx_desc
@@ -159,7 +170,8 @@ private:
     uint16_t rx_cur; // Current Receive Descriptor Buffer
     uint16_t tx_cur; // Current Transmit Descriptor Buffer
     uint8_t* rx_desc_virt_addresses[E1000_NUM_RX_DESC]{};
-    uint8_t* tx_desc_virt_addresses[E1000_NUM_RX_DESC]{};
+    uint8_t* tx_desc_virt_addresses[E1000_NUM_TX_DESC]{}; // nullptr if the descriptor is free
+    WaitQueue rx_waiters; // Process waiting for packets
 
 
     // Send Commands and read results From NICs either using MMIO or IO Ports
@@ -173,9 +185,8 @@ private:
     void startLink(); // Start up the network
     void rxinit(); // Initialize receive descriptors an buffers
     void txinit(); // Initialize transmit descriptors an buffers
-    void pollRx(); // Handle a packet reception.
     void enableInterrupt() const; // Enable Interrupts
-    void tx_free(); // Free processed tx descriptor buffers
+    void tx_free(); // Free the buffers of the packets already sent
 public:
     explicit E1000(PCI::Device pci_device);
     // Constructor. takes as a parameter a pointer to an object that encapsulate all he PCI configuration data of the device
@@ -183,7 +194,10 @@ public:
     bool fire(cpu_state_t* cpu_state, stack_state_t* stack_state) override;
     // This method should be called by the interrupt handler
     uint8_t* getMacAddress(); // Returns the MAC address
-    int sendPacket(const Ethernet::packet_info* packet); // Send a packet
+    // Queues a packet, whose buffer gets freed once sent. Must be called in the kernel section
+    int sendPacket(const Ethernet::packet_info* packet);
+    void pollRx(); // Handles received packets. Must be called in the kernel section
+    [[noreturn]] void rx_loop(); // Handles packets as they arrive, sleeping in the meantime
     ~E1000() = default; // Default Destructor
 };
 #endif //E100_H

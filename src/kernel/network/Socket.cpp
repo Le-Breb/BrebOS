@@ -4,6 +4,10 @@
 #include "../utils/Endianness.h"
 #include "Network.h"
 #include "../core/fb.h"
+#include "../core/PIT.h"
+#include "../core/system.h"
+
+#define CLOSE_TIMEOUT_US 1000000 // Maximum time spent closing connections upon shutdown
 
 list<Socket*> Socket::sockets = {};
 
@@ -207,18 +211,21 @@ Socket* Socket::port_used(uint16_t port)
 
 void Socket::close_all_connections()
 {
-    bool connection_open = true;
-    while (connection_open)
-    {
-        connection_open = false;
-        for (const auto& socket : sockets)
-        {
-            if (socket->state == TCP::State::CLOSED)
-                continue;
-            connection_open = connection_open || (socket->state >= TCP::State::ESTABLISHED && socket->state != TCP::State::CLOSED);
+    for (const auto& socket : sockets)
+        if (socket->state == TCP::State::ESTABLISHED)
             TCP::send_fin_ack(socket);
-        }
-    }
+
+    auto is_closing = [] {
+        for (const auto& socket : sockets)
+            if (socket->state == TCP::State::FIN_WAIT_1 || socket->state == TCP::State::CLOSE_WAIT)
+                return true;
+        return false;
+    };
+
+    // The network process does not run anymore. Do not rely on ticks, interrupts may be disabled
+    const uint64_t start = System::rdtsc();
+    while (is_closing() && PIT::cycles_to_us(System::rdtsc() - start) < CLOSE_TIMEOUT_US)
+        Network::poll();
 }
 
 Socket* Socket::reset_response_socket(uint8_t peer_ip[IPV4_ADDR_LEN], uint16_t peer_port, uint32_t peer_seq_num)

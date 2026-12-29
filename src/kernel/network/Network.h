@@ -8,6 +8,8 @@ class Network
     static E1000* nic;
     static bool ip_received;
 
+    [[noreturn]] static void rx_loop(); // Entry point of the process handling received packets
+
 public:
     static uint8_t ip[IPV4_ADDR_LEN];
 
@@ -33,6 +35,9 @@ public:
 
     // Whether the network card was started, i.e. whether packets can be sent
     [[nodiscard]] static bool is_up();
+
+    /** Handles received packets without waiting for the network process to run. Must be called in the kernel section */
+    static void poll();
 
     static void send_packet(const Ethernet::packet_info* packet);
 

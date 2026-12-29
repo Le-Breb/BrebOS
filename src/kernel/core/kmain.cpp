@@ -33,7 +33,6 @@ extern "C" bool fpu_init_asm_();
 // to shut down, and OS terminates them only after a while if the process does not do it by itself
 // Todo: more robust TCP stack
 // Todo: HTTP: support chunk delimiters (length line, trailing \r\n) spanning across TCP packets
-// Todo: process received network packets outside of the E1000 interrupt handler: they allocate memory, which panics if the interrupted code was in the slab allocator
 // Todo: add a deallocator for register_physical_data and identity_map and physically_aligned_malloc
 // Todo: add an LRU cache for evictable dentries and free some space from there. Full virtual entries (like /dev/null) should have an additional refcount held by VFS to never be put in LRU
 // Todo: cache eviction
@@ -85,7 +84,7 @@ extern "C" int kmain(uint ebx) // Ebx contains GRUB's multiboot2 structure point
     Scheduler::start_kernel_process((void*)Memory::sync, "[sync]");
     Scheduler::start_kernel_process((void*)Stats::run, "[stats]");
 
-    // Network::run();
+    Network::run();
 
     const char* init_argv[] = {"/bin/init", nullptr};
     const char* init_envp[] = {nullptr};

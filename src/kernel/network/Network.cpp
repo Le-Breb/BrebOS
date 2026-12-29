@@ -7,6 +7,7 @@
 #include "TP.h"
 #include "../core/PCI.h"
 #include "../core/fb.h"
+#include "../processes/scheduler.h"
 
 E1000* Network::nic = nullptr;
 bool Network::ip_received = false;
@@ -31,6 +32,8 @@ void Network::run()
 {
     if (PCI::ethernet_card.bus == (uint8_t)-1)
         return; // No network card found
+
+    const KernelSection section; // Other processes are already running
     nic = new E1000(PCI::ethernet_card);
     if (!nic->start())
     {
@@ -41,7 +44,20 @@ void Network::run()
     }
     memcpy(mac, nic->getMacAddress(), sizeof(mac));
 
+    Scheduler::start_kernel_process((void*)rx_loop, "[net]");
+
     DHCP::send_discover(); // Ask for an IP address
+}
+
+void Network::rx_loop()
+{
+    nic->rx_loop();
+}
+
+void Network::poll()
+{
+    if (nic)
+        nic->pollRx();
 }
 
 bool Network::is_up()

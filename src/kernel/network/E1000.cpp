@@ -11,6 +11,7 @@
 #include "../core/fb.h"
 #include "../core/interrupts.h"
 #include "../core/PIC.h"
+#include "../processes/scheduler.h"
 
 uint8_t MMIOUtils::read8(uint32_t p_address)
 {
@@ -155,13 +156,14 @@ void E1000::rxinit()
     memset(ptr, 0, E1000_NUM_RX_DESC * sizeof(struct e1000_rx_desc) + 16);
     ptr = (uint8_t*)(((uint)ptr + 15) & ~0xF); // 16 bits alignment, DMA requirement
 
+    auto* buffers = (uint8_t*)Memory::physically_aligned_malloc(E1000_NUM_RX_DESC * E1000_RX_BUFFER_SIZE);
+
     descs = (struct e1000_rx_desc*)ptr;
     for (int i = 0; i < E1000_NUM_RX_DESC; i++)
     {
         rx_descs[i] = (struct e1000_rx_desc*)((uint8_t*)descs + i * 16);
-        uint buf = ((uint)Memory::physically_aligned_malloc(8192 + 16) + 15) & ~0xF;
-        rx_desc_virt_addresses[i] = (uint8_t*)buf;
-        rx_descs[i]->addr = PHYS_ADDR(Memory::page_tables, buf);
+        rx_desc_virt_addresses[i] = buffers + i * E1000_RX_BUFFER_SIZE;
+        rx_descs[i]->addr = PHYS_ADDR(Memory::page_tables, (uint)rx_desc_virt_addresses[i]);
         rx_descs[i]->status = 0;
     }
 
@@ -177,8 +179,8 @@ void E1000::rxinit()
     rx_cur = 0;
     writeCommand(
         REG_RCTRL,
-        RCTL_EN | RCTL_SBP | RCTL_UPE | RCTL_MPE | RCTL_LBM_NONE | RTCL_RDMTS_HALF | RCTL_BAM | RCTL_SECRC |
-        RCTL_BSIZE_8192);
+        RCTL_EN | RCTL_UPE | RCTL_MPE | RCTL_LBM_NONE | RTCL_RDMTS_HALF | RCTL_BAM | RCTL_SECRC |
+        RCTL_BSIZE_2048);
 }
 
 
@@ -226,8 +228,7 @@ void E1000::txinit()
 
 void E1000::enableInterrupt() const
 {
-    writeCommand(REG_IMASK, 0x1F6DC);
-    writeCommand(REG_IMASK, 0xff & ~4);
+    writeCommand(REG_IMASK, INT_ENABLED);
     [[maybe_unused]] auto _ = readCommand(0xc0); // acknowledge interrupt
 }
 
@@ -284,50 +285,18 @@ bool E1000::fire([[maybe_unused]] cpu_state_t* cpu_state, [[maybe_unused]] stack
     // writeCommand(REG_IMASK, 0x1); // as we are writing back the status to ICR and calling PIC::acknowledge later,
     // this does not appear to be required
 
-    const uint32_t status = readCommand(0xc0);
+    const uint32_t status = readCommand(0xc0) & INT_ENABLED; // Disabled causes are reported as well
     if (status == 0)
         return false; // The IRQ line is shared and this interrupt wasn't raised by us
 
     writeCommand(0xC0, status); // Write the value back to clear the interrupts
     //printf_info("e1000 int: status: 0x%02X", status);
 
-    if (status & 0x1)
-    {
-        tx_free();
-    }
-    if (status & 0x02)
-    {
-        //printf_info("E1000 empty queue");
-    } // Transmit queue empty, will be triggerred when initializing tx descriptors
-    else if (status & 0x04)
-    {
+    if (status & INT_LSC)
         printf_info("E1000 link status changed");
-    }
-    else if (status & 0x10)
-    {
-        // good threshold
-        //printf_info("E1000 good threshold");
-        //pollRx();
-    }
-    else if (status & 0x80)
-    {
-        //printf_info("Receive done");
-        //pollRx();
-    }
-    else
-    {
-        printf_error("Unknown E1000 interrupt status: %u", status);
-        uint32_t status2 = readCommand(REG_STATUS);
-        uint32_t txctl = readCommand(REG_TCTRL);
-        printf_error("NIC status: %x, TCTRL: %x", status2, txctl);
-    }
 
-    // Naturally, this should only be done in 0x10 and 0x80. However, if packets arrive while the interrupt is running
-    // with a different status, packets won't be processed and will have to wait for the next packet arriving while
-    // fire is not running in order to be processed.
-    // In other words, by executing pollRx on each interrupt, we ensure we do not report the processing of received
-    // packets to the next time fire will be called.
-    pollRx();
+    // Handling packets allocates memory, which can't be done here: we may have interrupted the allocator
+    rx_waiters.wake_all();
     return true;
 }
 
@@ -352,35 +321,45 @@ void E1000::pollRx()
     }
 }
 
+void E1000::rx_loop()
+{
+    while (true)
+    {
+        const KernelSection section;
+        (void)rx_waiters.wait([this] { return rx_descs[rx_cur]->status & TSTA_DD; });
+        pollRx();
+    }
+}
+
 void E1000::tx_free()
 {
     for (int i = 0; i < E1000_NUM_TX_DESC; i++)
     {
-        if (!(tx_descs[i]->status & TSTA_DD) || tx_descs[i]->addr == 0)
+        if (!tx_desc_virt_addresses[i] || !(tx_descs[i]->status & TSTA_DD))
             continue;
         free(tx_desc_virt_addresses[i]);
-        tx_descs[i]->addr = 0;
         tx_desc_virt_addresses[i] = nullptr;
     }
 }
 
 int E1000::sendPacket(const Ethernet::packet_info* packet)
 {
-    tx_desc_virt_addresses[tx_cur] = (uint8_t*)packet->packet;
+    // The next descriptor must be free, as the ring is considered empty when the tail reaches the head. This also
+    // means that the current one always is.
+    const uint16_t next = (tx_cur + 1) % E1000_NUM_TX_DESC;
+    do
+        tx_free();
+    while (tx_desc_virt_addresses[next]); // Ring full. Sending a packet takes a few microseconds, not worth sleeping
+
     tx_descs[tx_cur]->addr = PHYS_ADDR(Memory::page_tables, (uint32_t)packet->packet);
     tx_descs[tx_cur]->length = packet->size;
     tx_descs[tx_cur]->cmd = CMD_EOP | /*CMD_IFCS |*/ CMD_RS;
     // Todo: check if IFCS (for checksum) should be enabled back
     tx_descs[tx_cur]->status = 0;
-    uint8_t old_cur = tx_cur;
-    tx_cur = (tx_cur + 1) % E1000_NUM_TX_DESC;
+    tx_desc_virt_addresses[tx_cur] = (uint8_t*)packet->packet;
+    tx_cur = next;
 
     writeCommand(REG_TXDESCTAIL, tx_cur);
-
-    while (!(tx_descs[old_cur]->status & 0xff))
-    {
-        // printf("TX status: 0x%x\n", tx_descs[old_cur]->status);
-    };
 
     return 0;
 }
