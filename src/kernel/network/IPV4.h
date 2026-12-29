@@ -65,11 +65,10 @@ public:
                                                 uint8_t dst_mac[MAC_ADDR_LEN],
                                                 Ethernet::packet_info_t& ethernet_packet_info);
 
+    [[nodiscard]] static size_t get_header_size();
 private:
     static uint16_t write_packet(uint8_t* buf, uint8_t tos, uint16_t size, uint16_t id, uint8_t flags, uint8_t ttl,
                                  uint8_t proto, uint32_t daddr);
-
-    [[nodiscard]] static size_t get_header_size();
 
     [[nodiscard]] static bool packet_valid(const packet_t* packet_info);
 };

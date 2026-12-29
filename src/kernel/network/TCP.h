@@ -19,6 +19,12 @@
 #define TCP_FLAG_CWR  0x80  // Congestion Window Reduced (RFC 3168)
 #define TCP_FLAG_NS   0x100 // ECN Nonce Concealment Protection (RFC 3540)
 
+#define TCP_OPTION_END_OF_LIST 0
+#define TCP_OPTION_NO_OPERATION 1
+#define TCP_OPTION_MSS 2
+
+#define TCP_OPTION_LENGTH_MSS 4
+
 class TcpConnection;
 
 class TCP
@@ -80,7 +86,8 @@ public:
 
 private:
 
-    static void write_header(uint8_t* buf, const TcpConnection* connection, uint8_t flags, uint16_t data_size);
+    static void write_header(uint8_t* buf, const TcpConnection* connection, uint8_t flags, uint16_t data_size,
+                             const void* options = nullptr, uint options_size = 0);
 
     static void write_sync_header(uint8_t* buf, const TcpConnection* connection);
 
@@ -106,6 +113,9 @@ public:
                               const Ethernet::packet_t* ethernet_packet);
 
     static void send_data(const void* data, uint16_t data_size, const TcpConnection* connection);
+
+    /** @return Maximum Segment Size to announce to the peer, i.e. the most data it can send us per segment */
+    static uint16_t get_announced_mss();
 };
 
 #endif //TCP_H

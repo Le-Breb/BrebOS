@@ -22,22 +22,31 @@ size_t TCP::get_header_size()
     return (sizeof(header_t) + (sizeof(uint32_t) - 1)) & ~(sizeof(uint32_t) - 1); // Align to 4 bytes
 }
 
-void TCP::write_header(uint8_t* buf, const TcpConnection* connection, uint8_t flags, uint16_t data_size)
+void TCP::write_header(uint8_t* buf, const TcpConnection* connection, uint8_t flags, uint16_t data_size,
+                       const void* options, uint options_size)
 {
     auto header = (header_t*)buf;
     header->src_port = Endianness::switch16(connection->port);
     header->dest_port = Endianness::switch16(connection->peer_port);
     header->seq_num = Endianness::switch32(connection->seq_num);
     header->ack_num = Endianness::switch32(connection->ack_num);
-    header->header_len = (get_header_size() / sizeof(uint32_t)) << 4;
+    header->header_len = ((get_header_size() + options_size) / sizeof(uint32_t)) << 4;
     header->flags = flags;
     header->window_size = Endianness::switch16(DEFAULT_TCP_WINDOW_SIZE);
+    memcpy(header->options, options, options_size);
+    // Covers the options and the payload, so must come last
     header->checksum = compute_checksum(header, *(uint32_t*)connection->peer_ip, data_size);
 }
 
 void TCP::write_sync_header(uint8_t* buf, const TcpConnection* connection)
 {
-    write_header(buf, connection, TCP_FLAG_SYN, 0);
+    const uint16_t mss = get_announced_mss();
+    const char mss_option[] = {
+        TCP_OPTION_MSS, TCP_OPTION_LENGTH_MSS & 0xFF, (char)((mss >> 8) & 0xFF), (char)(mss & 0xFF)
+    };
+    // ReSharper disable once CppCompileTimeConstantCanBeReplacedWithBooleanConstant
+    static_assert(!(sizeof(mss_option) % sizeof(uint32_t)));
+    write_header(buf, connection, TCP_FLAG_SYN, 0, mss_option, sizeof(mss_option));
 }
 
 void TCP::write_ack_header(uint8_t* buf, const TcpConnection* connection, bool fin)
@@ -96,7 +105,7 @@ void TCP::send_fin_ack(const TcpConnection* connection)
 
 void TCP::send_sync(const TcpConnection* connection)
 {
-    auto header_size = get_header_size();
+    const size_t header_size = get_header_size() + sizeof(uint32_t); // SYN has a 4 bytes long MSS option
     Ethernet::packet_info_t response_info;
     uint8_t dest_mac[MAC_ADDR_LEN];
     ARP::get_mac(connection->peer_ip, dest_mac);
@@ -155,4 +164,10 @@ void TCP::send_data(const void* data, uint16_t data_size, const TcpConnection* c
     write_push_ack_header(buf, connection, data_size);
 
     Network::send_packet(&response_info);
+}
+
+uint16_t TCP::get_announced_mss()
+{
+    // RFC9293§3.7.1: The MSS value to be sent in an MSS Option should be equal to the effective MTU minus the fixed IP and TCP headers
+    return ETHERNET_MTU - IPV4::get_header_size() - get_header_size();
 }
