@@ -55,6 +55,12 @@ char Keyboard::kbd_US[128] =
 CircularBuffer<char> Keyboard::keys{KEYS_BUFFER_SIZE};
 WaitQueue Keyboard::wait_queue{};
 
+void Keyboard::init()
+{
+    while (inb(KBD_STATUS_PORT) & KBD_STATUS_OUTPUT_FULL)
+        read_scan_code();
+}
+
 unsigned char Keyboard::read_scan_code()
 {
     return inb(KBD_DATA_PORT);

@@ -20,6 +20,8 @@ class Keyboard
 
 	static void handle_char(unsigned char c);
 public:
+	static void init();
+
 	static void interrupt_handler();
 
 	/**

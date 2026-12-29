@@ -6,6 +6,7 @@
 #include "system.h"
 #include "../processes/scheduler.h"
 #include "PIC.h"
+#include "keyboard.h"
 #include "IDT.h"
 #include "../file_management/VFS.h"
 #include "../network/Network.h"
@@ -53,6 +54,8 @@ extern "C" int kmain(uint ebx) // Ebx contains GRUB's multiboot2 structure point
     FLUSHED_FB_OK_OP("Setting up GDT\n", GDT::init());
 
     FLUSHED_FB_OK_OP("Remapping PIC\n", PIC::init())
+
+    Keyboard::init();
 
     FLUSHED_FB_OK_OP("Setting up IDT\n", IDT::init());
 
