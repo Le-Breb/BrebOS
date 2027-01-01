@@ -2,6 +2,7 @@
 
 #include "DNS.h"
 #include "../utils/Endianness.h"
+#include "../utils/comparison.h"
 #include "Network.h"
 #include "../core/fb.h"
 #include "../core/memory/memory.h"
@@ -11,6 +12,64 @@
 #define CLOSE_TIMEOUT_US 1000000 // Maximum time spent closing connections upon shutdown
 
 list<TcpConnection*> TcpConnection::connections = {};
+
+void TcpConnection::add_ooo_segment(uint32_t seq, bool fin, uint32_t size, const void* payload)
+{
+    // Limit amount of stored data, and ensure it is limited to the receive window
+    const uint32_t room = min(DEFAULT_TCP_WINDOW_SIZE - ooo_segments_total_size, tcb.RCV_NXT + tcb.RCV_WND - seq);
+    if (size + fin > room) // FIN consumes a sequence number
+        fin = false; // It comes after the part that is cut
+    size = min(size, room);
+    if (size == 0 && !fin)
+        return;
+
+    uint index = 0;
+    for (const auto& ooo_segment : ooo_segments)
+    {
+        if (TCP::seq_before(ooo_segment.seq, seq))
+        {
+            index++;
+            continue;
+        }
+        if (ooo_segment.seq == seq) // Duplicate
+        {
+            if (ooo_segment.size >= size)
+                return;
+            break;
+        }
+        break;
+    }
+
+    // Existing small segment, add new data
+    if (ooo_seg* cur = ooo_segments.get(index); cur && cur->seq == seq)
+    {
+        ooo_segments_total_size -= cur->size;
+        cur->payload = realloc(cur->payload, size);
+        memcpy((char*)cur->payload + cur->size, (char*)payload + cur->size, size - cur->size);
+        cur->size = size;
+        cur->fin = fin;
+        ooo_segments_total_size += cur->size;
+        return;
+    }
+
+    // New segment
+    void* payload_buf = malloc(size);
+    memcpy(payload_buf, payload, size);
+    const ooo_seg ooo_seg = {fin, seq, size, payload_buf};
+    ooo_segments_total_size += size;
+
+    ooo_segments.add(index, ooo_seg);
+}
+
+void TcpConnection::remove_ooo_segments(uint num_segments)
+{
+    for (uint i = 0; i < num_segments; ++i)
+    {
+        ooo_segments_total_size -= ooo_segments.begin()->size;
+        free(ooo_segments.begin()->payload);
+        ooo_segments.removeFirst();
+    }
+}
 
 void TcpConnection::acknowledge(uint8_t* response_buf, bool fin)
 {
@@ -109,6 +168,8 @@ TcpConnection::~TcpConnection()
     connections.remove(this);
     free((void*)hostname);
     delete[] (char*)start_packet.data; // Not sent, as the connection could not be established
+    for (const auto& ooo_segment : ooo_segments)
+        free(ooo_segment.payload);
 }
 
 void TcpConnection::initialize()
@@ -226,9 +287,10 @@ void TcpConnection::handle_packet_established(const TCP::packet_info_t* packet_i
         }
     }
 
-    // There is a hole before this segment. No OOO yet, so drop and ask for what is missing
+    // There is a hole before this segment. Ask for what is missing
     if (TCP::seq_before(tcb.RCV_NXT, SEG_SEQ))
     {
+        add_ooo_segment(SEG_SEQ, fin, payload_size, payload);
         send_ack(ipv4_packet, ethernet_packet);
         return;
     }
@@ -240,14 +302,49 @@ void TcpConnection::handle_packet_established(const TCP::packet_info_t* packet_i
 
     if (payload_size || fin) // Data received
     {
-        tcb.RCV_NXT += payload_size + fin; // FIN consumes a sequence number
-        send_ack(ipv4_packet, ethernet_packet, fin);
-        if (fin)
+        uint delivered_size = payload_size;
+        bool ooo_fin = false;
+        char* buf = (char*)malloc(payload_size); // Data to deliver to the listener
+        memcpy(buf, payload, payload_size);
+        uint32_t looking_for = tcb.RCV_NXT + payload_size;
+        if (listener != nullptr && payload_size)
+        {
+            // Combine current packet and potential further packets we already received. Kinda ugly, will be changed
+            // for a better approach that does not require allocating a big buffer TcpConnection will live outside
+            // [net], allowing the usage of WaitQueue and streamed reads from the client
+            uint n_ooo_packet_used = 0;
+            for (const auto& ooo_segment : ooo_segments)
+            {
+                if (TCP::seq_before(looking_for, ooo_segment.seq))
+                    break;
+
+                ooo_fin |= ooo_segment.fin;
+                if (TCP::seq_before(ooo_segment.seq + ooo_segment.size, looking_for))
+                {
+                    n_ooo_packet_used++;
+                    continue;
+                }
+                // seq <= looking_for <= seq + size
+                const uint32_t offset = looking_for - ooo_segment.seq;
+                const uint32_t n = ooo_segment.size - offset;
+                buf = (char*)realloc(buf, delivered_size + n);
+                memcpy(buf + delivered_size, (char*)ooo_segment.payload + offset, n);
+                delivered_size += n;
+                looking_for += n;
+                n_ooo_packet_used++;
+            }
+            remove_ooo_segments(n_ooo_packet_used);
+        }
+
+        tcb.RCV_NXT = looking_for + (fin | ooo_fin); // FIN consumes a sequence number
+        send_ack(ipv4_packet, ethernet_packet, fin | ooo_fin);
+        if (fin | ooo_fin)
             state = TCP::State::CLOSE_WAIT;
 
-        // Trigger data received callback
-        if (listener != nullptr && payload_size)
-            listener->on_data_received(payload, payload_size);
+        // Trigger data received callback. It may delete this connection: do not use 'this' afterwards
+        if (listener != nullptr && delivered_size)
+            listener->on_data_received(buf, delivered_size);
+        free(buf);
     }
 }
 

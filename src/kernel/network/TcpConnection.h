@@ -19,6 +19,14 @@ public:
     typedef struct packet packet_t;
 
 private:
+    struct ooo_seg
+    {
+        bool fin;
+        uint32_t seq;
+        uint32_t size;
+        void* payload;
+    };
+
     friend class TCP;
     const char* hostname;
     uint16_t port = Network::random_ephemeral_port();
@@ -28,10 +36,16 @@ private:
     TCP::State state = TCP::State::CLOSED;
     TCP::TCB tcb;
     TCP_listener* listener = nullptr; // Listener to send callbacks to
+    list<ooo_seg> ooo_segments;
+    uint32_t ooo_segments_total_size = 0;
 
     packet_t start_packet; // Packet to send when handhsake is completed
 
     static list<TcpConnection*> connections; // List of all connections
+
+    void add_ooo_segment(uint32_t seq, bool fin, uint32_t size, const void* payload);
+
+    void remove_ooo_segments(uint num_segments);
 
     void acknowledge(uint8_t* response_buf, bool fin = false);
 
