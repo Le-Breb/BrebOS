@@ -38,6 +38,10 @@ class TCP
         uint32_t RCV_NXT = 0; // next sequence number expected on an incoming segment, and is the left or lower edge of the receive window
         uint32_t ISS = 0; // initial send sequence number
         uint32_t IRS = 0; // initial receive sequence number
+        uint32_t RCV_WND = DEFAULT_TCP_WINDOW_SIZE; // receive window
+        uint32_t SND_WL1 = 0; // segment sequence number used for last window update
+        uint32_t SND_WL2 = 0; // segment acknowledgment number used for last window update
+        uint32_t SND_WND = 0; // send window
     };
 
 public:

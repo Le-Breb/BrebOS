@@ -27,6 +27,24 @@ uint8_t* TcpConnection::create_packet_response(uint16_t payload_size, const IPV4
                                (uint8_t*)ethernet_packet->header.src, response_info);
 }
 
+void TcpConnection::send_ack(const IPV4::packet_t* ipv4_packet, const Ethernet::packet_t* ethernet_packet, bool fin)
+{
+    Ethernet::packet_info_t response_info;
+    acknowledge(create_packet_response(TCP::get_header_size(), ipv4_packet, ethernet_packet, response_info), fin);
+    Network::send_packet(&response_info);
+}
+
+bool TcpConnection::is_acceptable(uint32_t seq, uint32_t len) const
+{
+    if (tcb.RCV_WND == 0)
+        return len == 0 && seq == tcb.RCV_NXT;
+
+    auto in_window = [this](uint32_t n) {
+        return !TCP::seq_before(n, tcb.RCV_NXT) && TCP::seq_before(n, tcb.RCV_NXT + tcb.RCV_WND);
+    };
+    return in_window(seq) || (len > 0 && in_window(seq + len - 1));
+}
+
 void TcpConnection::close(const char* error_message)
 {
     state = TCP::State::CLOSED;
@@ -119,13 +137,12 @@ void TcpConnection::handle_packet_syn_sent(const TCP::packet_info_t* packet_info
         tcb.IRS = SEG_SEQ; // Set Initial Receive Sequence number
         tcb.RCV_NXT = SEG_SEQ + 1; // SYN consumes a sequence number
         tcb.SND_UNA++; // Previous packet have been acknowledged
+        tcb.SND_WND = Endianness::switch16(packet->window_size);
+        tcb.SND_WL1 = SEG_SEQ;
+        tcb.SND_WL2 = SEG_ACK;
 
-        Ethernet::packet_info_t response_info;
-        acknowledge(
-            create_packet_response(TCP::get_header_size(), ipv4_packet, ethernet_packet, response_info));
+        send_ack(ipv4_packet, ethernet_packet);
         state = TCP::State::ESTABLISHED;
-
-        Network::send_packet(&response_info);
 
         // Now that connection is established, send the first packet
         send_data(start_packet.data, start_packet.size);
@@ -153,53 +170,80 @@ void TcpConnection::handle_packet_established(const TCP::packet_info_t* packet_i
     const auto flags = packet->flags;
     const uint32_t SEG_ACK = Endianness::switch32(packet->ack_num); // next sequence number expected by the peer
     const uint32_t SEG_SEQ = Endianness::switch32(packet->seq_num); // first sequence number of the segment
+    const uint32_t SEG_WND = Endianness::switch16(packet->window_size);
 
-    if (!(flags & TCP_FLAG_ACK))
+    const uint32_t header_size = (packet->header_len >> 4) * sizeof(uint32_t);
+    uint8_t* payload = (uint8_t*)packet + header_size;
+    uint payload_size = packet_info->size - header_size;
+    const bool fin = flags & TCP_FLAG_FIN;
+
+    // Unacceptable packet received, send an ACK to indicate where we're at
+    if (!is_acceptable(SEG_SEQ, payload_size + fin)) // FIN consumes a sequence number
     {
-        handle_packet_unexpected(packet_info, ipv4_packet, ethernet_packet);
+        if (!(flags & TCP_FLAG_RST))
+            send_ack(ipv4_packet, ethernet_packet);
         return;
     }
 
-    const bool unexpected_seq = SEG_SEQ != tcb.RCV_NXT;
-    const bool unexpected_ack = TCP::seq_before(tcb.SND_NXT, SEG_ACK);
-    const uint32_t header_size = (packet->header_len >> 4) * sizeof(uint32_t);
+    // Now we are in window
 
     if (flags & TCP_FLAG_RST)
     {
-        if (!unexpected_seq)
+        if (SEG_SEQ == tcb.RCV_NXT)
             close("Peer closed connection");
-        return; // RST are not answered
-    }
-
-    // If unexpected packet arrived, send ACK to indicate what we do expect
-    // Or if data we did not send was acknowledged, send an ACK to indicate where we're at (the ACK contains
-    // RCV_NXT and SND_NXT)
-    if (unexpected_seq || unexpected_ack)
-    {
-        Ethernet::packet_info_t response_info;
-        acknowledge(create_packet_response(TCP::get_header_size(), ipv4_packet, ethernet_packet, response_info));
-        Network::send_packet(&response_info);
+        else
+            send_ack(ipv4_packet, ethernet_packet); // Challenge ACK
         return;
     }
 
-    if (TCP::seq_before(tcb.SND_UNA, SEG_ACK)) // Some of our data was acknowledged
+    if (flags & TCP_FLAG_SYN)
+    {
+        send_ack(ipv4_packet, ethernet_packet); // Challenge ACK
+        return;
+    }
+
+    if (!(flags & TCP_FLAG_ACK))
+        return;
+
+    // Data we did not send was acknowledged
+    if (TCP::seq_before(tcb.SND_NXT, SEG_ACK))
+    {
+        send_ack(ipv4_packet, ethernet_packet);
+        return;
+    }
+
+    if (!TCP::seq_before(SEG_ACK, tcb.SND_UNA)) // SND_UNA <= SEG_ACK
+    {
         tcb.SND_UNA = SEG_ACK;
 
-    uint8_t* payload = (uint8_t*)packet + header_size;
-    const uint payload_size = packet_info->size - header_size;
+        // Ignore the window of segments older than the last one used
+        if (TCP::seq_before(tcb.SND_WL1, SEG_SEQ) ||
+            (tcb.SND_WL1 == SEG_SEQ && !TCP::seq_before(SEG_ACK, tcb.SND_WL2)))
+        {
+            tcb.SND_WND = SEG_WND;
+            tcb.SND_WL1 = SEG_SEQ;
+            tcb.SND_WL2 = SEG_ACK;
+        }
+    }
 
-    const bool fin = flags & TCP_FLAG_FIN;
+    // There is a hole before this segment. No OOO yet, so drop and ask for what is missing
+    if (TCP::seq_before(tcb.RCV_NXT, SEG_SEQ))
+    {
+        send_ack(ipv4_packet, ethernet_packet);
+        return;
+    }
+
+    // Skip the data we already have
+    const uint32_t old = tcb.RCV_NXT - SEG_SEQ;
+    payload += old;
+    payload_size -= old;
+
     if (payload_size || fin) // Data received
     {
         tcb.RCV_NXT += payload_size + fin; // FIN consumes a sequence number
-        Ethernet::packet_info_t response_info;
-        auto response_buf = create_packet_response(TCP::get_header_size(), ipv4_packet, ethernet_packet,
-                                                   response_info);
-        acknowledge(response_buf, fin);
+        send_ack(ipv4_packet, ethernet_packet, fin);
         if (fin)
             state = TCP::State::CLOSE_WAIT;
-
-        Network::send_packet(&response_info);
 
         // Trigger data received callback
         if (listener != nullptr && payload_size)
@@ -217,12 +261,7 @@ void TcpConnection::handle_packet_fin_wait_1(const TCP::packet_info_t* packet_in
         tcb.RCV_NXT++; // FIN consumes a sequence number
 
         // Acknowledge we received the confirmation and definitely close the connection
-        Ethernet::packet_info_t response_info;
-        acknowledge(
-            create_packet_response(TCP::get_header_size(), ipv4_packet, ethernet_packet, response_info));
-
-        Network::send_packet(&response_info);
-
+        send_ack(ipv4_packet, ethernet_packet);
         close();
         return;
     }

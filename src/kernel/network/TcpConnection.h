@@ -35,6 +35,12 @@ private:
 
     void acknowledge(uint8_t* response_buf, bool fin = false);
 
+    // Answers a received packet with an ACK, containing SND_NXT and RCV_NXT
+    void send_ack(const IPV4::packet_t* ipv4_packet, const Ethernet::packet_t* ethernet_packet, bool fin = false);
+
+    // Whether a segment starts or ends in the receive window (RFC 9293, 3.10.7.4, first check)
+    [[nodiscard]] bool is_acceptable(uint32_t seq, uint32_t len) const;
+
     // Starts closing the connection, by telling the peer that we have no more data to send
     void send_fin();
 
