@@ -1,3 +1,5 @@
+import re
+
 import gdb
 
 # Under KVM, gdb inserts software breakpoints by writing int3 in guest memory. From the reset vector, kernel addresses
@@ -56,11 +58,18 @@ class PagingEnabledBreakpoint(gdb.Breakpoint):
         return False
 
 
+def paging_enabled():
+    cr0 = re.search(r"CR0=([0-9a-f]+)", gdb.execute("monitor info registers", to_string=True))
+    return cr0 is not None and int(cr0[1], 16) & (1 << 31) != 0
+
+
 def brebos_kvm_arm():
     global waiting_for_paging
     try:
         if "enabled" not in gdb.execute("monitor info kvm", to_string=True):
             return # TCG: breakpoints work from the reset vector, nothing to do
+        if paging_enabled():
+            return # Attached to a running kernel: kmain won't be reached again, and breakpoints can already be inserted
     except gdb.error:
         return
 
