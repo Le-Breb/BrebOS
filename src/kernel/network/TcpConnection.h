@@ -26,15 +26,14 @@ private:
     uint8_t ip[IPV4_ADDR_LEN]{};
     uint8_t peer_ip[IPV4_ADDR_LEN]{};
     TCP::State state = TCP::State::CLOSED;
-    uint32_t seq_num = Network::generate_random_id32();
-    uint32_t ack_num = 0;
+    TCP::TCB tcb;
     TCP_listener* listener = nullptr; // Listener to send callbacks to
 
     packet_t start_packet; // Packet to send when handhsake is completed
 
     static list<TcpConnection*> connections; // List of all connections
 
-    void acknowledge(const TCP::packet_info_t* packet_info, uint8_t* response_buf, bool fin = false);
+    void acknowledge(uint8_t* response_buf, bool fin = false);
 
     // Starts closing the connection, by telling the peer that we have no more data to send
     void send_fin();
@@ -43,6 +42,24 @@ private:
     [[nodiscard]] static uint8_t* create_packet_response(uint16_t payload_size, const IPV4::packet_t* ipv4_packet,
                                                          const Ethernet::packet_t* ethernet_packet,
                                                          Ethernet::packet_info_t& response_info);
+
+
+    void handle_packet_syn_sent(const TCP::packet_info_t* packet_info, const IPV4::packet_t* ipv4_packet,
+                                const Ethernet::packet_t* ethernet_packet);
+
+    void handle_packet_established(const TCP::packet_info_t* packet_info, const IPV4::packet_t* ipv4_packet,
+                                   const Ethernet::packet_t* ethernet_packet);
+
+    void handle_packet_fin_wait_1(const TCP::packet_info_t* packet_info, const IPV4::packet_t* ipv4_packet,
+                                  const Ethernet::packet_t* ethernet_packet);
+
+    void handle_packet_close_wait(const TCP::packet_info_t* packet_info, const IPV4::packet_t* ipv4_packet,
+                                  const Ethernet::packet_t* ethernet_packet);
+
+    // Packet that the current state does not handle: reset and close the connection
+    void handle_packet_unexpected(const TCP::packet_info_t* packet_info, const IPV4::packet_t* ipv4_packet,
+                                  const Ethernet::packet_t* ethernet_packet);
+
 public:
     TcpConnection(uint8_t peer_ip[IPV4_ADDR_LEN], uint16_t peer_port);
 
@@ -60,10 +77,6 @@ public:
     [[nodiscard]] static TcpConnection* port_used(uint16_t port);
 
     static void close_all_connections();
-
-    // Creates a dummy connection in order to send RST in unhandled situations
-    static TcpConnection* reset_response_connection(uint8_t peer_ip[IPV4_ADDR_LEN], uint16_t peer_port,
-                                                    uint32_t peer_seq_num);
 
     void send_data(const void* data, uint16_t size);
 

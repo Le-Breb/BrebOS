@@ -31,6 +31,15 @@ class TCP
 {
     friend class TcpConnection;
 
+    struct TCB
+    {
+        uint32_t SND_UNA = 0; // oldest unacknowledged sequence number
+        uint32_t SND_NXT = 0; // next sequence number to be sent
+        uint32_t RCV_NXT = 0; // next sequence number expected on an incoming segment, and is the left or lower edge of the receive window
+        uint32_t ISS = 0; // initial send sequence number
+        uint32_t IRS = 0; // initial receive sequence number
+    };
+
 public:
     enum class State
     {
@@ -116,6 +125,9 @@ public:
 
     /** @return Maximum Segment Size to announce to the peer, i.e. the most data it can send us per segment */
     static uint16_t get_announced_mss();
+
+    [[nodiscard]]
+    static bool seq_before(uint32_t a, uint32_t b) { return (int32_t)(a - b) < 0; }
 };
 
 #endif //TCP_H

@@ -28,8 +28,8 @@ void TCP::write_header(uint8_t* buf, const TcpConnection* connection, uint8_t fl
     auto header = (header_t*)buf;
     header->src_port = Endianness::switch16(connection->port);
     header->dest_port = Endianness::switch16(connection->peer_port);
-    header->seq_num = Endianness::switch32(connection->seq_num);
-    header->ack_num = Endianness::switch32(connection->ack_num);
+    header->seq_num = Endianness::switch32(connection->tcb.SND_NXT);
+    header->ack_num = Endianness::switch32(connection->tcb.RCV_NXT);
     header->header_len = ((get_header_size() + options_size) / sizeof(uint32_t)) << 4;
     header->flags = flags;
     header->window_size = Endianness::switch16(DEFAULT_TCP_WINDOW_SIZE);
@@ -131,23 +131,8 @@ void TCP::handle_packet(const packet_info_t* packet_info, const IPV4::packet_t* 
         return;
 
     auto packet = packet_info->packet;
-    TcpConnection* connection = nullptr;
-    if ((connection = TcpConnection::port_used(Endianness::switch16(packet->dest_port))))
+    if (TcpConnection* connection = TcpConnection::port_used(Endianness::switch16(packet->dest_port)))
         connection->handle_packet(packet_info, ipv4_packet, ethernet_packet);
-    else // Force close connection
-    {
-        // Create a connection specifically to send the RST, then delete it
-        auto response_connection = TcpConnection::reset_response_connection((uint8_t*)&ipv4_packet->header.saddr,
-                                                                            Endianness::switch16(packet->src_port),
-                                                                            Endianness::switch32(packet->seq_num));
-        auto packet_size = get_header_size();
-        Ethernet::packet_info_t response_info;
-        auto buf = IPV4::create_packet(packet_size, IPV4_PROTOCOL_TCP, ipv4_packet->header.saddr,
-                                       (uint8_t*)ethernet_packet->header.src, response_info);
-        write_reset_header(buf, response_connection);
-        delete response_connection;
-        Network::send_packet(&response_info);
-    }
 }
 
 void TCP::send_data(const void* data, uint16_t data_size, const TcpConnection* connection)
