@@ -531,12 +531,15 @@ bool FB::flush()
 	if (progress_bar_owner)
 	{
 		// Draw bar
-		uint n_full = (uint)((float)progress_bar_percentage * (float)fb_width / 100.f) * progress_bar_height;
-		for (uint i = 0; i < n_full; i++)
-			fb[i] = FG;
-		// Clear the rest ot the line
-		for (uint i = n_full; i < progress_bar_height * fb_width; i++)
-			fb[i] = BG;
+		const uint n_full = (uint)((float)progress_bar_percentage * (float)fb_width / 100.f);
+		for (uint y = 0; y < progress_bar_height; y++)
+		{
+			for (uint x = 0; x < n_full; x++)
+				fb[y * n_row + x] = FG;
+			// Clear the rest ot the line
+			for (uint i = n_full; i < fb_width; i++)
+				fb[y * n_row + i] = BG;
+		}
 	}
 
 	return true;
